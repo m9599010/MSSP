@@ -11,6 +11,13 @@ export class Notebook {
   listCourses() { return this.repository.listCourses(); }
   getCourseOverview(id: string) { return this.repository.getCourseOverview(id); }
   listNodes(courseId: string) { return this.repository.listNodes(courseId); }
+  createNode(input: Parameters<LocalRepository['createNode']>[0]) { return this.repository.createNode(input); }
+  renameNode(input: Parameters<LocalRepository['renameNode']>[0]) { return this.repository.renameNode(input); }
+  moveNode(input: Parameters<LocalRepository['moveNode']>[0]) { return this.repository.moveNode(input); }
+  setNodeCollapsed(input: Parameters<LocalRepository['setNodeCollapsed']>[0]) { return this.repository.setNodeCollapsed(input); }
+  setNodeBookmarked(input: Parameters<LocalRepository['setNodeBookmarked']>[0]) { return this.repository.setNodeBookmarked(input); }
+  selectLessonNode(input: Parameters<LocalRepository['selectLessonNode']>[0]) { return this.repository.selectLessonNode(input); }
+  moveNote(input: Parameters<LocalRepository['moveNote']>[0]) { return this.repository.moveNote(input); }
   updateCourse(input: Parameters<LocalRepository['updateCourse']>[0]) { return this.repository.updateCourse(input); }
   updateLesson(input: Parameters<LocalRepository['updateLesson']>[0]) { return this.repository.updateLesson(input); }
   setCourseStatus(input: Parameters<LocalRepository['setCourseStatus']>[0]) { return this.repository.setCourseStatus(input); }

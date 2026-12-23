@@ -1,5 +1,6 @@
 import type {
-  CourseOverview, CreateCourseInput, CreateLessonInput, DeletionInput, LocalRepository, RevisionInput,
+  BookmarkNodeInput, CollapseNodeInput, CourseOverview, CreateCourseInput, CreateLessonInput, CreateNodeInput,
+  DeletionInput, LocalRepository, MoveNodeInput, MoveNoteInput, RenameNodeInput, RevisionInput, SelectLessonNodeInput,
   SaveDraftInput, SaveDraftResult, StatusInput, UpdateCourseInput, UpdateLessonInput, WriteDraftInput,
 } from '../../application/local-repository';
 import type { BaseEntity, ClassNote, Course, Draft, Lesson, MindMapNode, NoteVersion } from '../../domain/entities';
@@ -9,6 +10,7 @@ import {
   validateLocalDate, validateNoteFields, validateTitle, validateUuid,
 } from '../../domain/note-rules';
 import { DharmaNoteDatabase } from './database';
+import { buildOutline, type OutlineIndex, planNodeMove, requireOutlineNode } from '../../domain/outline';
 
 function now(): string {
   return new Date().toISOString();
@@ -157,6 +159,129 @@ export class DexieLocalRepository implements LocalRepository {
   listNodes(courseId: string) {
     return run(() => this.db.mindMapNodes.where('courseId').equals(courseId)
       .filter((node) => node.deletedAt === null).sortBy('order'));
+  }
+
+  private async requireOutline(courseId: string): Promise<{ course: Course; tree: OutlineIndex }> {
+    const course = await this.requireCourse(courseId);
+    const nodes = await this.db.mindMapNodes.where('courseId').equals(courseId)
+      .filter((node) => node.deletedAt === null).toArray();
+    return { course, tree: buildOutline(nodes, course.rootNodeId, courseId) };
+  }
+
+  async createNode(input: CreateNodeInput): Promise<MindMapNode> {
+    validateTitle(input.title);
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.mindMapNodes, async () => {
+      const { course, tree } = await this.requireOutline(input.courseId);
+      const parent = requireOutlineNode(tree, input.parentId);
+      const siblings = tree.children.get(parent.id) ?? [];
+      const order = siblings.reduce((max, node) => Math.max(max, node.order), -1) + 1;
+      const node: MindMapNode = {
+        ...newEntity(now()), courseId: course.id, parentId: parent.id, title: input.title,
+        nodeType: 'outline', sectionId: null, order, collapsed: false, bookmarked: false,
+        sourceKind: course.sourceKind === 'demo' ? 'demo' : 'manual',
+      };
+      await this.db.mindMapNodes.add(node);
+      return node;
+    }));
+  }
+
+  private async changeNode(input: RevisionInput, change: (node: MindMapNode) => MindMapNode): Promise<MindMapNode> {
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.mindMapNodes, async () => {
+      const node = await this.db.mindMapNodes.get(input.id);
+      checkRevision(node, input);
+      const { tree } = await this.requireOutline(node.courseId);
+      const activeNode = requireOutlineNode(tree, node.id);
+      const updated = touch(change(activeNode));
+      await this.db.mindMapNodes.put(updated);
+      return updated;
+    }));
+  }
+
+  async renameNode(input: RenameNodeInput): Promise<MindMapNode> {
+    validateTitle(input.title);
+    return this.changeNode(input, (node) => {
+      if (node.nodeType === 'root') throw new DataError('VALIDATION', '根節點名稱請從編輯課程變更。');
+      return { ...node, title: input.title };
+    });
+  }
+
+  setNodeCollapsed(input: CollapseNodeInput): Promise<MindMapNode> {
+    return this.changeNode(input, (node) => ({ ...node, collapsed: input.collapsed }));
+  }
+
+  setNodeBookmarked(input: BookmarkNodeInput): Promise<MindMapNode> {
+    return this.changeNode(input, (node) => ({ ...node, bookmarked: input.bookmarked }));
+  }
+
+  async moveNode(input: MoveNodeInput): Promise<MindMapNode> {
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.mindMapNodes, async () => {
+      const node = await this.db.mindMapNodes.get(input.id);
+      checkRevision(node, input);
+      const { tree } = await this.requireOutline(node.courseId);
+      const positions = planNodeMove(tree, node.id, input.parentId, input.beforeNodeId);
+      const timestamp = now();
+      const updated = positions.map(({ id, parentId, order }) =>
+        touch({ ...requireOutlineNode(tree, id), parentId, order }, timestamp));
+      if (updated.length > 0) await this.db.mindMapNodes.bulkPut(updated);
+      return updated.find((entry) => entry.id === node.id) ?? node;
+    }));
+  }
+
+  async selectLessonNode(input: SelectLessonNodeInput): Promise<Lesson> {
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.appSettings, async () => {
+      const lesson = await this.db.lessons.get(input.id);
+      checkRevision(lesson, input);
+      await this.requireContext(lesson.courseId, lesson.id, input.nodeId);
+      const { tree } = await this.requireOutline(lesson.courseId);
+      if (input.nodeId !== null) requireOutlineNode(tree, input.nodeId);
+      const updated = lesson.activeNodeId === input.nodeId ? lesson : touch({ ...lesson, activeNodeId: input.nodeId });
+      if (updated !== lesson) await this.db.lessons.put(updated);
+      await this.db.appSettings.put({ key: 'currentContext', value: {
+        courseId: lesson.courseId, lessonId: lesson.id, nodeId: input.nodeId,
+      }, updatedAt: now() });
+      return updated;
+    }));
+  }
+
+  async moveNote(input: MoveNoteInput): Promise<SaveDraftResult> {
+    validateUuid(input.clientMutationId);
+    return run(() => this.db.transaction(
+      'rw', [this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.classNotes, this.db.noteVersions],
+      async () => {
+        const receipt = await this.db.noteVersions.where('clientMutationId').equals(input.clientMutationId).first();
+        if (receipt) {
+          if (receipt.noteId !== input.id || receipt.reason !== 'moved' || receipt.draftId !== undefined ||
+              receipt.revision !== input.expectedRevision + 1 || receipt.snapshot.nodeId !== input.nodeId) {
+            throw new DataError('MUTATION_CONFLICT', '此操作識別碼已用於其他筆記或版本。');
+          }
+          const note = await this.db.classNotes.get(receipt.noteId);
+          if (!note) throw new DataError('INVALID_REFERENCE', '保存紀錄缺少對應筆記。');
+          return { note, version: receipt, replayed: true };
+        }
+        const previous = await this.db.classNotes.get(input.id);
+        checkRevision(previous, input);
+        if (previous.deletedAt !== null) throw new DataError('INVALID_REFERENCE', '已移除的筆記無法歸位。');
+        await this.requireContext(previous.courseId, previous.lessonId, input.nodeId);
+        const { tree } = await this.requireOutline(previous.courseId);
+        if (input.nodeId !== null) requireOutlineNode(tree, input.nodeId);
+        if (previous.nodeId === input.nodeId) throw new DataError('VALIDATION', '筆記已位於所選節點。');
+        const original = await this.db.noteVersions.get(previous.originalVersionId);
+        const latest = await this.db.noteVersions.get(previous.latestVersionId);
+        if (!original || !latest || original.noteId !== previous.id || latest.noteId !== previous.id) {
+          throw new DataError('INVALID_REFERENCE', '筆記歷史版本缺少必要資料，請先確認備份。');
+        }
+        const timestamp = now();
+        const versionId = crypto.randomUUID();
+        const note = touch({ ...previous, nodeId: input.nodeId, latestVersionId: versionId }, timestamp);
+        const version: NoteVersion = {
+          id: versionId, noteId: note.id, revision: note.revision, snapshot: snapshotNote(note),
+          reason: 'moved', createdAt: timestamp, clientMutationId: input.clientMutationId,
+        };
+        await this.db.classNotes.put(note);
+        await this.db.noteVersions.add(version);
+        return { note, version, replayed: false };
+      },
+    ));
   }
 
   async updateCourse(input: UpdateCourseInput): Promise<Course> {

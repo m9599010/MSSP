@@ -1,8 +1,8 @@
 # 專案接續作業說明
 
 - 日期：2026-12-23（Asia/Taipei）
-- 當前階段：P0 / M1-02 課程及課次管理（完成，PASS）
-- 需求 ID：FR-01、FR-05；AC-10（未建立科判的速記流程）、AC-02/03/11（基本未歸類保存及錯誤驗證）
+- 當前階段：P0 / M1-03 科判樹與大綱（完成，PASS）
+- 需求 ID：FR-02、FR-03；AC-04（科判結構與大綱）、AC-10（未歸類筆記事後歸位）
 - 專案版本：0.0.1（開發版；IndexedDB schema v1）
 
 ## M0-02 專案骨架（歷史）
@@ -73,7 +73,7 @@
 - 初次整合測試 5 項失敗，原因為自訂錯誤名稱 DataError 與 IndexedDB 同名 DOMException 衝突，遭 Dexie 轉換；改用 DharmaNoteDataError 後全部通過。
 - 首次 E2E WebKit 開發模式動態載入模組失敗（5/6 通過）；改用測試專用獨立建置後 Chromium／WebKit 全數通過。Playwright NO_COLOR / FORCE_COLOR 環境變數警告仍存在，無影響測試結果。
 
-## M1-02 完成項目與決策
+## M1-02 完成項目與決策（歷史，commit 7319f8e 已推送 origin/main）
 
 - App 正式入口注入 Notebook，透過既有 LocalRepository 及 Dexie 讀寫本機課程、課次、筆記、草稿；新增課程首頁、課程詳情、課次詳情路由及響應式介面。
 - 課程與課次皆可新增、編輯、封存、取消封存、移至垃圾桶及還原；課次可補登日期、摘要，選擇同課程目前節點或未歸類。課程改名與根節點同交易保存。
@@ -84,7 +84,7 @@
 - 網頁內連結導覽遇到未提交草稿會先嘗試刷寫；交易失敗顯示具體原因並保留輸入、可重試。系統背景或關閉 App 仍只能依最後已提交資料復原，實機情境於 M3 驗收。
 - 資料層契約詳 [ADR 0002](adr/0002-course-lesson-management.md) 與 DATABASE.md。Course.sourceKind 與 Lesson.status 為向後相容選填欄位（未指定分別視為 manual、active），未新增索引或 schema version，保留既有 M1-01 資料；無新增相依套件。
 
-## M1-02 測試結果
+## M1-02 測試結果（歷史）
 
 測試日期 2026-12-23，Windows x64 10.0.19043，Node 24.15.0，npm 11.12.1，Chromium 161.0.8219.4 / WebKit 27.2。命令於 apps/web 執行。
 
@@ -102,15 +102,42 @@
 - 桌面 Chromium / WebKit 橫向、820×1180 直向及既有 390px 窄版檢查，頁面沒有整體水平溢出；未測 iPadOS 軟鍵盤與真實持久性。
 - Playwright NO_COLOR / FORCE_COLOR 環境變數警告仍存在，測試成功。正式 PWA 暫未安裝或部署。
 
+## M1-03 完成項目與決策
+
+- 科判純規則與 repository 以既有 mindMapNodes / parentId / rootNodeId 建立唯一樹結構。驗證 ID、同課程有效父節點、唯一 root、連通性及無循環；新節點繼承 manual/demo 標籤，未建立權威科判資料。
+- 課程及課次頁面接入科判大綱，新增、改名、移動（選擇父節點與插入位置）、上下排序與桌面拖曳採共用交易；同層 order 更新保留節點 ID、子孫與附掛筆記，不雙寫語意邊。課次預設鎖定結構編輯，須明確點選編輯科判。
+- 收合與書籤持久化，搜尋採正規化比對原始節點標題、文字、來源，顯示符合與祖先路徑；搜尋與定位暫時展開不覆蓋 collapsed。支援上一／下一可見節點、定位及選取課次當前節點（Lesson.activeNodeId、currentContext）。封存狀態可唯讀瀏覽並暫時展開。
+- 已儲存未歸類筆記可選擇目的節點歸位，也可調整位置或返回未歸類。畫面呈現完整節點路徑及附掛筆記數。歸位交易檢查課程、課次、節點、expectedRevision，新增 reason=moved 的不可變版本；操作 UUID 去重，原始筆記、contentRevision、查找狀態與引用歷史不變。
+- 500 節點純規則測試驗證樹與搜尋；交易測試驗證故障回滾、跨課程與循環拒絕、多次重送歸位、封存及資料庫重開。
+- 詳見 [ADR 0003](adr/0003-outline-and-note-placement.md) 及 DATABASE.md。IndexedDB schema v1 與 lockfile 皆未變更，無新增相依套件；未部署、未重置正式資料庫。
+- 科判軟刪與子樹、附件、草稿重掛屬後續垃圾桶工作；M1-04 的完整速記及筆記編輯、M1-05 的心智圖切換仍待實作。
+
+## M1-03 測試結果
+
+測試日期 2026-12-23，Windows x64 10.0.19043，Node 24.15.0，npm 11.12.1，Chromium 161.0.8219.4 / WebKit 27.2。命令於 apps/web 執行。
+
+| 命令 | 結果 | 證據 |
+|---|---|---|
+| `npm run typecheck` | PASS | TypeScript strict，exit 0 |
+| `npm run lint` | PASS | ESLint 10，exit 0 |
+| `npm run test` | PASS | 6 test files，44 tests passed（14 unit / 30 integration），1.10s |
+| `npm run build` | PASS | Vite 8.4.5；39 modules；JS 413.10 kB（gzip 128.49 kB），CSS 5.93 kB（gzip 1.91 kB） |
+| `npm run test:e2e` | PASS | 18 passed（Chromium 9 / WebKit 9），54.1s；既有回歸、科判新增改名拖曳或按鈕排序、收合搜尋、書籤、課次編輯鎖定、歸位與節點移動後重載、返回未歸類 |
+
+- Lockfile SHA-256：`7cc3d082696e787016d2abf4b50392dae820c6983a7009274840074118f28d3d`，與已通過 M1-01 npm ci 的 lockfile 相同，未重新安裝。
+- 建置產物：`dist/assets/index-CyAqRHax.js`、`dist/assets/index-D-kUpyYR.css`。
+- 新增測試：`apps/web/tests/unit/outline.test.ts`、`apps/web/tests/integration/outline-repository.test.ts`、`apps/web/tests/e2e/outline.spec.ts`。
+- 首次 E2E 16/18 通過，兩項歸位流程測試在原生 select 的精確 getByLabel 定位等待超時，已依當時瀏覽器 accessibility snapshot 改用 combobox role 與名稱定位；另加入課次科判預設編輯鎖定，重新正式建置後 18/18 測試通過。
+
 ## 實機與功能驗收
 
 - iPad 實機驗證：NOT RUN。
-- ROADMAP T-01～T-18：P0 正式端到端實機驗收仍為 NOT RUN；T-02/03/09/11/18 已有自動化部分驗證。AC-10 的無科判速記、未歸類及重載保存已通過桌面雙瀏覽器端對端測試，事後歸位待 M1-03。
-- Service Worker、離線就緒、完整簡記／詳細速記與筆記編輯、科判歸位、教材、完整備份功能尚待後續工作。
+- ROADMAP T-01～T-18：P0 正式端到端實機驗收仍為 NOT RUN；T-02/03/04/09/11/18 已有自動化部分驗證。AC-10 的無科判速記、未歸類歸位及重載保存已通過桌面雙瀏覽器端對端測試；AC-04 的節點身份、移動、收合、選取與附掛筆記已測，心智圖／大綱切換待 M1-05。
+- Service Worker、離線就緒、完整簡記／詳細速記與筆記編輯、科判軟刪與垃圾桶重掛、心智圖、教材、完整備份功能尚待後續工作。
 - 正式課堂使用須完成完整 P0 Gate 與 14 天實機驗收。
 
 ## 下一個最小增量
 
-M1-03（FR-02/03，AC-04）：以現有 mindMapNodes/rootNodeId 及本機課程、課次介面實作科判樹與大綱、增刪改移及收合排序、循環及同課程關聯檢查、節點搜尋與未歸類筆記歸位；維護原始筆記版本與 parentId 唯一階層關係，先測試資料用例，再串接前端。
+M1-04（FR-04～06，AC-02/03/09/10/11）：沿用現有 DraftSession、Notebook、大綱選取及歸位用例，完成課中快速引文簡記／詳細模式、近期典籍、各類型筆記、持久草稿、原始版本保留、保存錯誤及未歸類流程；先穩定資料契約及測試，再擴充介面。
 
 其他規格補強待相關工作包處理：垃圾桶還原規則、備份容量一致、乾淨環境匯入、離線狀態優先順序、筆記本機搜尋及引文來源定位；以空白課程與明確標示示範資料供測試，尚無授權教材。

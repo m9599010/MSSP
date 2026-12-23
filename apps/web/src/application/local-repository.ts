@@ -39,6 +39,38 @@ export interface DeletionInput extends RevisionInput {
   deleted: boolean;
 }
 
+export interface CreateNodeInput {
+  courseId: UUID;
+  parentId: UUID;
+  title: string;
+}
+
+export interface RenameNodeInput extends RevisionInput {
+  title: string;
+}
+
+export interface MoveNodeInput extends RevisionInput {
+  parentId: UUID;
+  beforeNodeId: UUID | null;
+}
+
+export interface CollapseNodeInput extends RevisionInput {
+  collapsed: boolean;
+}
+
+export interface BookmarkNodeInput extends RevisionInput {
+  bookmarked: boolean;
+}
+
+export interface SelectLessonNodeInput extends RevisionInput {
+  nodeId: UUID | null;
+}
+
+export interface MoveNoteInput extends RevisionInput {
+  nodeId: UUID | null;
+  clientMutationId: UUID;
+}
+
 export interface LessonOverview {
   lesson: Lesson;
   noteCount: number;
@@ -90,6 +122,13 @@ export interface LocalRepository {
   listCourses(): Promise<CourseOverview[]>;
   getCourseOverview(id: UUID): Promise<CourseOverview | undefined>;
   listNodes(courseId: UUID): Promise<MindMapNode[]>;
+  createNode(input: CreateNodeInput): Promise<MindMapNode>;
+  renameNode(input: RenameNodeInput): Promise<MindMapNode>;
+  moveNode(input: MoveNodeInput): Promise<MindMapNode>;
+  setNodeCollapsed(input: CollapseNodeInput): Promise<MindMapNode>;
+  setNodeBookmarked(input: BookmarkNodeInput): Promise<MindMapNode>;
+  selectLessonNode(input: SelectLessonNodeInput): Promise<Lesson>;
+  moveNote(input: MoveNoteInput): Promise<SaveDraftResult>;
   updateCourse(input: UpdateCourseInput): Promise<Course>;
   updateLesson(input: UpdateLessonInput): Promise<Lesson>;
   setCourseStatus(input: StatusInput): Promise<Course>;

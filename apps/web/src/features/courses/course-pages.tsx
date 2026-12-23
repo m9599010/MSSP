@@ -5,6 +5,8 @@ import type { CourseOverview, LessonOverview } from '../../application/local-rep
 import { errorMessage, useLoad } from '../../shared/use-load';
 import { CourseForm, LessonForm } from './forms';
 import { UnclassifiedNotes } from '../notes/UnclassifiedNotes';
+import { Outline } from '../outline/Outline';
+import { buildOutline, outlinePath, outlineRows } from '../../domain/outline';
 
 type View = 'active' | 'archived' | 'trash';
 type Manageable = { deletedAt: string | null; status?: 'active' | 'archived' };
@@ -208,6 +210,8 @@ export function CoursePage({ notebook, courseId }: { notebook: Notebook; courseI
         setCreating(false);
         navigate('/courses/' + courseId + '/lessons/' + lesson.id);
       }} />}
+      <Outline notebook={notebook} course={course} nodes={data.nodes} readOnly={!active}
+        disabled={editing || creating || mutation.busy} onChanged={reload} />
       <h2 className="section-heading">課次</h2>
       <ViewTabs view={view} onChange={setView} counts={countsOf(item.lessons.map(({ lesson }) => lesson))} />
       <div className="lesson-list">
@@ -258,6 +262,15 @@ export function LessonPage({ notebook, courseId, lessonId }: { notebook: Noteboo
   const revision = { id: lesson.id, expectedRevision: lesson.revision };
   const activeNode = nodes.find((node) => node.id === lesson.activeNodeId);
   const impact = '此課次保留 ' + item.noteCount + ' 筆筆記及 ' + item.draftCount + ' 份草稿。';
+  let nodeOptions: { id: string; path: string }[] = [];
+  try {
+    const tree = buildOutline(nodes, overview.course.rootNodeId, courseId);
+    nodeOptions = outlineRows(tree, '', new Set(tree.byId.keys())).map(({ node }) => ({
+      id: node.id, path: outlinePath(tree, node.id),
+    }));
+  } catch {
+    // The outline itself presents the invalid-tree message. Do not offer invalid destinations.
+  }
 
   return (
     <section aria-labelledby="page-title">
@@ -292,8 +305,11 @@ export function LessonPage({ notebook, courseId, lessonId }: { notebook: Noteboo
         setEditing(false);
         reload();
       }} />}
+      <Outline notebook={notebook} course={overview.course} nodes={nodes} lesson={lesson} notes={data.notes}
+        readOnly={!active} disabled={editing || mutation.busy || draftEditing} onChanged={reload} />
       <UnclassifiedNotes notebook={notebook} courseId={courseId} lessonId={lessonId}
         notes={data.notes.filter((note) => note.nodeId === null)} drafts={data.drafts.filter((draft) => draft.nodeId === null)}
+        assignedNotes={data.notes.filter((note) => note.nodeId !== null)} nodeOptions={nodeOptions}
         readOnly={!active} disabled={editing || mutation.busy} onEditingChange={setDraftEditing} onChanged={reload} />
     </section>
   );

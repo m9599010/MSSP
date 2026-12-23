@@ -5,6 +5,7 @@ import type { WriteDraftInput } from '../../application/local-repository';
 import { DraftSession } from '../../application/draft-session';
 import type { ClassNote, Draft, NoteFields, NoteType } from '../../domain/entities';
 import { errorMessage } from '../../shared/use-load';
+import { NotePlacement, type NodeOption } from './NotePlacement';
 
 const labels: Record<NoteType, string> = {
   citation: '引文', teaching: '開示速記', question: '疑問', reflection: '心得', general: '一般筆記',
@@ -36,12 +37,18 @@ function resumeInput(draft: Draft): EditorInput {
   };
 }
 
-export function UnclassifiedNotes({ notebook, courseId, lessonId, notes, drafts, readOnly, disabled, onEditingChange, onChanged }: {
+export function UnclassifiedNotes({ notebook, courseId, lessonId, notes, drafts, assignedNotes, nodeOptions, readOnly, disabled, onEditingChange, onChanged }: {
   notebook: Notebook; courseId: string; lessonId: string; notes: ClassNote[]; drafts: Draft[];
+  assignedNotes: ClassNote[]; nodeOptions: NodeOption[];
   readOnly: boolean; disabled: boolean; onEditingChange: (editing: boolean) => void; onChanged: () => void;
 }) {
   const [editor, setEditor] = useState<EditorInput>();
   const [savedMessage, setSavedMessage] = useState('');
+
+  function placementSaved() {
+    setSavedMessage('筆記歸位已儲存');
+    onChanged();
+  }
 
   function start() {
     setSavedMessage('');
@@ -54,6 +61,7 @@ export function UnclassifiedNotes({ notebook, courseId, lessonId, notes, drafts,
   }
 
   return (
+    <>
     <section aria-labelledby="inbox-title" className="inbox">
       <div className="page-heading">
         <div><h2 id="inbox-title">未歸類筆記</h2><p className="muted">{notes.length} 筆筆記 · {drafts.length} 份草稿</p></div>
@@ -76,10 +84,25 @@ export function UnclassifiedNotes({ notebook, courseId, lessonId, notes, drafts,
             {note.noteType === 'citation' && <span className="badge">{searchLabels[note.searchStatus]}</span>}
           </div>
           <NoteText fields={note} />
+          {!readOnly && nodeOptions.length > 0 && <NotePlacement notebook={notebook} note={note}
+            options={nodeOptions} disabled={Boolean(editor) || disabled} onChanged={placementSaved} onReload={onChanged} />}
         </article>
       ))}
       {notes.length === 0 && drafts.length === 0 && !editor && <div className="panel empty">目前沒有未歸類筆記。</div>}
     </section>
+    {assignedNotes.length > 0 && <section className="inbox" aria-labelledby="assigned-notes-title">
+      <h2 id="assigned-notes-title">已歸類筆記</h2>
+      {assignedNotes.map((note) => <article key={note.id} className="panel note-card">
+        <p className="muted preserve">節點：{nodeOptions.find((option) => option.id === note.nodeId)?.path ?? '節點已無法使用'}</p>
+        <div className="badges"><span className="badge">{labels[note.noteType]}</span>
+          {note.noteType === 'citation' && <span className="badge">{searchLabels[note.searchStatus]}</span>}
+        </div>
+        <NoteText fields={note} />
+        {!readOnly && nodeOptions.length > 0 && <NotePlacement notebook={notebook} note={note}
+          options={nodeOptions} disabled={Boolean(editor) || disabled} onChanged={placementSaved} onReload={onChanged} />}
+      </article>)}
+    </section>}
+    </>
   );
 }
 

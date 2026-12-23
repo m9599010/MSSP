@@ -4,7 +4,7 @@
 - [PRD](PRD.md)｜[ARCHITECTURE](ARCHITECTURE.md)｜[ROADMAP](ROADMAP.md)
 - P0 採 IndexedDB / Dexie；表名為本機 object store 名稱，並非 SQL DDL。P2 才建立關聯式伺服器 schema。
 
-M1-01 資料契約補充見 [ADR 0001](docs/adr/0001-local-note-data-contract.md)，課程與課次管理見 [ADR 0002](docs/adr/0002-course-lesson-management.md)。以下欄位與索引已納入相關決策。
+M1-01 資料契約補充見 [ADR 0001](docs/adr/0001-local-note-data-contract.md)，課程與課次管理見 [ADR 0002](docs/adr/0002-course-lesson-management.md)，科判大綱與筆記歸位見 [ADR 0003](docs/adr/0003-outline-and-note-placement.md)。以下欄位與索引已納入相關決策。
 
 ## 1. 共通規則
 
@@ -126,7 +126,9 @@ Confirmed -> Review（撤回最後一筆 verified 或線索修訂需重核）
 ### 5.2 層級與刪除
 
 - 移動節點：讀祖先鏈及目標子節點，拒絕自連、跨課程或循環；同一交易更新 parentId、order 和 version（節點結構操作可依事件紀錄）。
-- 軟刪節點：若有筆記／子節點／附件，提供取消、移動筆記至未歸類／其他節點、連同 subtree 軟刪（明確提示）。P0 預設移動並保留筆記。
+- 節點新增與移動驗證完整有效樹及 expectedRevision；移動／排序在單一交易依 parentId 與 beforeNodeId 更新受影響的兄弟群組 order，根節點不可移動。
+- 筆記歸位或調整節點採 reason=moved 的不可變版本與操作 UUID 去重，同一交易保存 nodeId、revision、latestVersionId 與歷史；contentRevision、查找狀態與原始文字保持原值。
+- 軟刪節點：若有筆記／子節點／附件，提供取消、移動筆記至未歸類／其他節點、連同 subtree 軟刪（明確提示）。P0 預設移動並保留筆記；此項尚待後續垃圾桶工作。
 - 解除課次／課程不硬刪原稿；父層 deletedAt 控制整體可見性，子資料保持原狀並可還原父層；已封存課程與課次唯讀，課程封存仍可匯出。永久清除垃圾桶是獨立二次確認操作；有備份提示。
 
 ## 6. JSON 範例
