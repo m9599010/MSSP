@@ -2,14 +2,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { App } from '../../src/app/App';
+import { createNotebook } from '../../src/app/create-notebook';
 
 function renderRoute(path: string) {
-  return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><App notebook={createNotebook('DharmaNote-SSR-test')} /></MemoryRouter>);
 }
 
 describe('初始導覽', () => {
-  it('顯示課程與真實初始化狀態', () => {
-    expect(renderRoute('/')).toContain('目前尚未提供課堂筆記功能');
+  it('顯示課程與真實資料讀取狀態', () => {
+    expect(renderRoute('/')).toContain('正在開啟本機資料庫');
   });
 
   it('使用說明如實標示離線尚未啟用', () => {

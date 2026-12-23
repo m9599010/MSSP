@@ -1,16 +1,17 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { NavLink, Route, Routes, useParams } from 'react-router-dom';
+import type { Notebook } from '../application/notebook';
+import { CourseHome, CoursePage, LessonPage } from '../features/courses/course-pages';
 
-function Home() {
-  return (
-    <section aria-labelledby="page-title">
-      <h1 id="page-title">課程</h1>
-      <div className="panel">
-        <h2>專案初始化</h2>
-        <p>課程與課次管理將於下一階段接入本機資料庫。</p>
-        <p>目前尚未提供課堂筆記功能。</p>
-      </div>
-    </section>
-  );
+function CourseRoute({ notebook }: { notebook: Notebook }) {
+  const { courseId } = useParams();
+  return courseId ? <CoursePage key={courseId} notebook={notebook} courseId={courseId} /> : <NotFound />;
+}
+
+function LessonRoute({ notebook }: { notebook: Notebook }) {
+  const { courseId, lessonId } = useParams();
+  return courseId && lessonId
+    ? <LessonPage key={courseId + '/' + lessonId} notebook={notebook} courseId={courseId} lessonId={lessonId} />
+    : <NotFound />;
 }
 
 function Guide() {
@@ -34,7 +35,7 @@ function NotFound() {
   );
 }
 
-export function App() {
+export function App({ notebook }: { notebook: Notebook }) {
   return (
     <>
       <a
@@ -58,7 +59,9 @@ export function App() {
       </header>
       <main className="container" id="main-content" tabIndex={-1}>
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<CourseHome notebook={notebook} />} />
+          <Route path="/courses/:courseId" element={<CourseRoute notebook={notebook} />} />
+          <Route path="/courses/:courseId/lessons/:lessonId" element={<LessonRoute notebook={notebook} />} />
           <Route path="/guide" element={<Guide />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

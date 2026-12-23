@@ -1,5 +1,6 @@
 import type {
-  CreateCourseInput, CreateLessonInput, LocalRepository, SaveDraftInput, SaveDraftResult, WriteDraftInput,
+  CourseOverview, CreateCourseInput, CreateLessonInput, DeletionInput, LocalRepository, RevisionInput,
+  SaveDraftInput, SaveDraftResult, StatusInput, UpdateCourseInput, UpdateLessonInput, WriteDraftInput,
 } from '../../application/local-repository';
 import type { BaseEntity, ClassNote, Course, Draft, Lesson, MindMapNode, NoteVersion } from '../../domain/entities';
 import { DataError } from '../../domain/data-errors';
@@ -15,6 +16,17 @@ function now(): string {
 
 function newEntity(timestamp: string): BaseEntity {
   return { id: crypto.randomUUID(), createdAt: timestamp, updatedAt: timestamp, revision: 1, deletedAt: null };
+}
+
+function checkRevision(entity: BaseEntity | undefined, input: RevisionInput): asserts entity is BaseEntity {
+  if (!entity) throw new DataError('NOT_FOUND', '找不到指定資料。');
+  if (entity.revision !== input.expectedRevision) {
+    throw new DataError('REVISION_CONFLICT', '資料已在其他視窗變更，請重新讀取。');
+  }
+}
+
+function touch<T extends BaseEntity>(entity: T, timestamp = now()): T {
+  return { ...entity, updatedAt: timestamp, revision: entity.revision + 1 };
 }
 
 function translateError(error: unknown): DataError {
@@ -57,12 +69,12 @@ export class DexieLocalRepository implements LocalRepository {
       const timestamp = now();
       const course: Course = {
         ...newEntity(timestamp), title: input.title, description: input.description,
-        status: 'active', rootNodeId: null, language: 'zh-TW',
+        status: 'active', rootNodeId: null, language: 'zh-TW', sourceKind: input.sourceKind ?? 'manual',
       };
       const root: MindMapNode = {
         ...newEntity(timestamp), courseId: course.id, parentId: null,
         title: course.title, nodeType: 'root', sectionId: null, order: 0,
-        collapsed: false, bookmarked: false, sourceKind: 'manual',
+        collapsed: false, bookmarked: false, sourceKind: course.sourceKind ?? 'manual',
       };
       course.rootNodeId = root.id;
       await this.db.courses.add(course);
@@ -82,10 +94,181 @@ export class DexieLocalRepository implements LocalRepository {
       const order = existing.reduce((maximum, lesson) => Math.max(maximum, lesson.order), -1) + 1;
       const lesson: Lesson = {
         ...newEntity(now()), courseId: input.courseId, title: input.title,
-        localDate: input.localDate, order, activeNodeId,
+        localDate: input.localDate, order, activeNodeId, status: 'active', summary: input.summary,
       };
       await this.db.lessons.add(lesson);
       return lesson;
+    }));
+  }
+
+  async listCourses(): Promise<CourseOverview[]> {
+    return run(() => this.db.transaction(
+      'r', [this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.classNotes, this.db.drafts, this.db.appSettings],
+      async () => {
+        const courses = await this.db.courses.toArray();
+        const summaries = await Promise.all(courses.map((course) => this.summarizeCourse(course)));
+        return summaries.sort((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '') ||
+          b.course.createdAt.localeCompare(a.course.createdAt) || a.course.id.localeCompare(b.course.id));
+      },
+    ));
+  }
+
+  async getCourseOverview(id: string): Promise<CourseOverview | undefined> {
+    return run(() => this.db.transaction(
+      'r', [this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.classNotes, this.db.drafts, this.db.appSettings],
+      async () => {
+        const course = await this.db.courses.get(id);
+        return course ? this.summarizeCourse(course) : undefined;
+      },
+    ));
+  }
+
+  private async summarizeCourse(course: Course): Promise<CourseOverview> {
+    const [lessons, nodes, notes, drafts, recent] = await Promise.all([
+      this.db.lessons.where('courseId').equals(course.id).toArray(),
+      this.db.mindMapNodes.where('courseId').equals(course.id).toArray(),
+      this.db.classNotes.where('courseId').equals(course.id).toArray(),
+      this.db.drafts.where('courseId').equals(course.id).toArray(),
+      this.db.appSettings.get('recent-course:' + course.id),
+    ]);
+    const visibleNotes = notes.filter((note) => note.deletedAt === null);
+    const summaries = await Promise.all(lessons.map(async (lesson) => {
+      const lessonNotes = visibleNotes.filter((note) => note.lessonId === lesson.id);
+      const recency = await this.db.appSettings.get('recent-lesson:' + lesson.id);
+      return {
+        lesson, noteCount: lessonNotes.length,
+        unclassifiedCount: lessonNotes.filter((note) => note.nodeId === null).length,
+        draftCount: drafts.filter((draft) => draft.lessonId === lesson.id).length,
+        lastUsedAt: recency?.updatedAt,
+      };
+    }));
+    summaries.sort((a, b) => b.lesson.localDate.localeCompare(a.lesson.localDate) ||
+      b.lesson.order - a.lesson.order || a.lesson.id.localeCompare(b.lesson.id));
+    return {
+      course, lessons: summaries, noteCount: visibleNotes.length,
+      unclassifiedCount: summaries.filter(({ lesson }) => lesson.deletedAt === null)
+        .reduce((sum, item) => sum + item.unclassifiedCount, 0),
+      draftCount: drafts.length,
+      childNodeCount: nodes.filter((node) => node.deletedAt === null && node.nodeType !== 'root').length,
+      lastUsedAt: recent?.updatedAt,
+    };
+  }
+
+  listNodes(courseId: string) {
+    return run(() => this.db.mindMapNodes.where('courseId').equals(courseId)
+      .filter((node) => node.deletedAt === null).sortBy('order'));
+  }
+
+  async updateCourse(input: UpdateCourseInput): Promise<Course> {
+    validateTitle(input.title);
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.mindMapNodes, async () => {
+      const course = await this.requireCourse(input.id);
+      checkRevision(course, input);
+      const root = course.rootNodeId ? await this.db.mindMapNodes.get(course.rootNodeId) : undefined;
+      if (!root || root.courseId !== course.id || root.nodeType !== 'root' || root.deletedAt !== null) {
+        throw new DataError('INVALID_REFERENCE', '課程缺少有效根節點。');
+      }
+      const updated = touch({ ...course, title: input.title, description: input.description });
+      await this.db.courses.put(updated);
+      if (root.title !== input.title) await this.db.mindMapNodes.put(touch({ ...root, title: input.title }));
+      return updated;
+    }));
+  }
+
+  async updateLesson(input: UpdateLessonInput): Promise<Lesson> {
+    validateTitle(input.title);
+    validateLocalDate(input.localDate);
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.appSettings, async () => {
+      const lesson = await this.db.lessons.get(input.id);
+      checkRevision(lesson, input);
+      await this.requireContext(lesson.courseId, lesson.id, input.activeNodeId);
+      const updated = touch({ ...lesson, title: input.title, localDate: input.localDate,
+        activeNodeId: input.activeNodeId, summary: input.summary });
+      await this.db.lessons.put(updated);
+      const current = await this.db.appSettings.get('currentContext');
+      if (current && typeof current.value === 'object' && current.value !== null && !Array.isArray(current.value) &&
+          current.value.lessonId === lesson.id) {
+        await this.db.appSettings.put({ key: 'currentContext', value: {
+          courseId: lesson.courseId, lessonId: lesson.id, nodeId: updated.activeNodeId,
+        }, updatedAt: now() });
+      }
+      return updated;
+    }));
+  }
+
+  async setCourseStatus(input: StatusInput): Promise<Course> {
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.appSettings, async () => {
+      const course = await this.db.courses.get(input.id);
+      checkRevision(course, input);
+      if (course.deletedAt !== null) throw new DataError('INVALID_REFERENCE', '請先還原已移除課程。');
+      const updated = touch({ ...course, status: input.status });
+      await this.db.courses.put(updated);
+      if (input.status === 'archived') await this.clearCurrentContext(course.id);
+      return updated;
+    }));
+  }
+
+  async setLessonStatus(input: StatusInput): Promise<Lesson> {
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.lessons, this.db.appSettings, async () => {
+      const lesson = await this.db.lessons.get(input.id);
+      checkRevision(lesson, input);
+      await this.requireCourse(lesson.courseId);
+      if (lesson.deletedAt !== null) throw new DataError('INVALID_REFERENCE', '請先還原已移除課次。');
+      const updated = touch({ ...lesson, status: input.status });
+      await this.db.lessons.put(updated);
+      if (input.status === 'archived') await this.clearCurrentContext(lesson.courseId, lesson.id);
+      return updated;
+    }));
+  }
+
+  async setCourseDeleted(input: DeletionInput): Promise<Course> {
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.appSettings, async () => {
+      const course = await this.db.courses.get(input.id);
+      checkRevision(course, input);
+      const updated = touch({ ...course, deletedAt: input.deleted ? now() : null });
+      await this.db.courses.put(updated);
+      if (input.deleted) await this.clearCurrentContext(course.id);
+      return updated;
+    }));
+  }
+
+  async setLessonDeleted(input: DeletionInput): Promise<Lesson> {
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.lessons, this.db.appSettings, async () => {
+      const lesson = await this.db.lessons.get(input.id);
+      checkRevision(lesson, input);
+      await this.requireCourse(lesson.courseId);
+      const updated = touch({ ...lesson, deletedAt: input.deleted ? now() : null });
+      await this.db.lessons.put(updated);
+      if (input.deleted) await this.clearCurrentContext(lesson.courseId, lesson.id);
+      return updated;
+    }));
+  }
+
+  private async clearCurrentContext(courseId: string, lessonId?: string): Promise<void> {
+    const current = await this.db.appSettings.get('currentContext');
+    const value = current?.value;
+    if (value && typeof value === 'object' && !Array.isArray(value) &&
+        value.courseId === courseId && (lessonId === undefined || value.lessonId === lessonId)) {
+      await this.db.appSettings.delete('currentContext');
+    }
+  }
+
+  async recordVisit(courseId: string, lessonId?: string): Promise<void> {
+    return run(() => this.db.transaction('rw', this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.appSettings, async () => {
+      await this.requireCourse(courseId);
+      const timestamp = now();
+      let nodeId: string | null = null;
+      if (lessonId !== undefined) {
+        const lesson = await this.db.lessons.get(lessonId);
+        await this.requireContext(courseId, lessonId, null);
+        const node = lesson?.activeNodeId ? await this.db.mindMapNodes.get(lesson.activeNodeId) : undefined;
+        nodeId = node && node.courseId === courseId && node.deletedAt === null ? node.id : null;
+        await this.db.appSettings.put({ key: 'recent-lesson:' + lessonId, value: timestamp, updatedAt: timestamp });
+      }
+      await this.db.appSettings.put({ key: 'recent-course:' + courseId, value: timestamp, updatedAt: timestamp });
+      await this.db.appSettings.put({ key: 'currentContext', value: {
+        courseId, lessonId: lessonId ?? null, nodeId,
+      }, updatedAt: timestamp });
     }));
   }
 
@@ -127,8 +310,8 @@ export class DexieLocalRepository implements LocalRepository {
   private async requireContext(courseId: string, lessonId: string, nodeId: string | null): Promise<void> {
     await this.requireCourse(courseId);
     const lesson = await this.db.lessons.get(lessonId);
-    if (!lesson || lesson.courseId !== courseId || lesson.deletedAt !== null) {
-      throw new DataError('INVALID_REFERENCE', '課次不存在、已刪除或不屬於同一課程。');
+    if (!lesson || lesson.courseId !== courseId || lesson.deletedAt !== null || lesson.status === 'archived') {
+      throw new DataError('INVALID_REFERENCE', '課次不存在、已刪除、已封存或不屬於同一課程。');
     }
     await this.requireNode(courseId, nodeId);
   }

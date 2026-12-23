@@ -1,8 +1,8 @@
 # 專案接續作業說明
 
 - 日期：2026-12-23（Asia/Taipei）
-- 當前階段：P0 / M1-01 核心資料層（完成，PASS）
-- 需求 ID：FR-01、FR-06；AC-03、AC-08、AC-11（資料層驗證）
+- 當前階段：P0 / M1-02 課程及課次管理（完成，PASS）
+- 需求 ID：FR-01、FR-05；AC-10（未建立科判的速記流程）、AC-02/03/11（基本未歸類保存及錯誤驗證）
 - 專案版本：0.0.1（開發版；IndexedDB schema v1）
 
 ## M0-02 專案骨架（歷史）
@@ -42,7 +42,7 @@
 - 測試瀏覽器使用本機 localhost 4173；未公開部署。Playwright 顯示 NO_COLOR / FORCE_COLOR 環境變數警告，測試均通過。
 - 初期正式建置 bundle 已檢查大小；iPad 啟動效能需於 M3 實測。
 
-## M1-01 完成項目與決策
+## M1-01 完成項目與決策（歷史，commit d41f72f 已推送 origin/main）
 
 - Domain：P0 資料模型與欄位規則、UUID、UTC 日期、內容驗證、錯誤分類及查找狀態的純規則。
 - Infrastructure：Dexie v1 共 12 個 stores，與 DATABASE.md 索引一致；未歸類以 nodeId: null 表示。新課程與唯一根節點同交易建立，課次檢查課程及節點參照。
@@ -54,7 +54,7 @@
 - IndexedDB 瀏覽器驗證採測試專用獨立 Vite 建置，透過 4174 localhost 執行真實 IndexedDB；正式 App 建置與測試頁面資源分開。
 - 未開放實際課堂輸入介面；課程及課堂操作仍須完成 M1-02 至 M1-06。正式環境沒有既有使用者資料需要遷移；升級測試採獨立 v1 fixture 與模擬下一版 migration。沒有刪除或重置正式資料庫的程式路徑。
 
-## M1-01 測試結果
+## M1-01 測試結果（歷史）
 
 測試日期 2026-12-23，Windows x64 10.0.19043，Node 24.15.0，npm 11.12.1，Chromium 161.0.8219.4 / WebKit 27.2。命令於 apps/web 執行。
 
@@ -73,15 +73,44 @@
 - 初次整合測試 5 項失敗，原因為自訂錯誤名稱 DataError 與 IndexedDB 同名 DOMException 衝突，遭 Dexie 轉換；改用 DharmaNoteDataError 後全部通過。
 - 首次 E2E WebKit 開發模式動態載入模組失敗（5/6 通過）；改用測試專用獨立建置後 Chromium／WebKit 全數通過。Playwright NO_COLOR / FORCE_COLOR 環境變數警告仍存在，無影響測試結果。
 
+## M1-02 完成項目與決策
+
+- App 正式入口注入 Notebook，透過既有 LocalRepository 及 Dexie 讀寫本機課程、課次、筆記、草稿；新增課程首頁、課程詳情、課次詳情路由及響應式介面。
+- 課程與課次皆可新增、編輯、封存、取消封存、移至垃圾桶及還原；課次可補登日期、摘要，選擇同課程目前節點或未歸類。課程改名與根節點同交易保存。
+- CRUD 檢查 expectedRevision，跨課程節點拒絕；封存課程／課次只可閱讀。父層軟刪不硬刪原稿或子資料，還原保留子層先前狀態；封存、移除提示涉及的筆記及草稿／子節點數。
+- appSettings 保存 recent-course、recent-lesson、currentContext，首頁依最近使用排列，並提供「繼續最近課次」。失效當前節點可重新選擇。
+- 自製示範課程須使用者明確建立，課程、根節點標記 demo，課程及課次介面顯示示範資料；空白課程預設 manual，不預填教材或教授師科判。
+- 基本未歸類速記支援引文、開示速記、疑問、心得、一般筆記，儲存於 nodeId: null；300ms debounce 持久化草稿，寫入序列化，正式保存仍走 M1-01 的交易及版本機制。筆記與草稿可於重載復原；未歸類數量自本機資料計算。
+- 網頁內連結導覽遇到未提交草稿會先嘗試刷寫；交易失敗顯示具體原因並保留輸入、可重試。系統背景或關閉 App 仍只能依最後已提交資料復原，實機情境於 M3 驗收。
+- 資料層契約詳 [ADR 0002](adr/0002-course-lesson-management.md) 與 DATABASE.md。Course.sourceKind 與 Lesson.status 為向後相容選填欄位（未指定分別視為 manual、active），未新增索引或 schema version，保留既有 M1-01 資料；無新增相依套件。
+
+## M1-02 測試結果
+
+測試日期 2026-12-23，Windows x64 10.0.19043，Node 24.15.0，npm 11.12.1，Chromium 161.0.8219.4 / WebKit 27.2。命令於 apps/web 執行。
+
+| 命令 | 結果 | 證據 |
+|---|---|---|
+| `npm run typecheck` | PASS | TypeScript strict，exit 0 |
+| `npm run lint` | PASS | ESLint 10，exit 0 |
+| `npm run test` | PASS | 4 test files，32 tests passed（8 unit / 24 integration），1.57s |
+| `npm run build` | PASS | Vite 8.4.5；36 modules；JS 394.99 kB（gzip 123.84 kB），CSS 4.53 kB（gzip 1.55 kB） |
+| `npm run test:e2e` | PASS | 14 passed（Chromium 7 / WebKit 7），36.8s；正式 UI CRUD、封存、垃圾桶還原、示範標籤、未歸類保存、草稿重載復原、快速導覽、配額故障重試、最近使用及既有回歸 |
+
+- Lockfile SHA-256：`7cc3d082696e787016d2abf4b50392dae820c6983a7009274840074118f28d3d`，與已通過 M1-01 npm ci 的 lockfile 相同，未重新安裝。
+- 建置產物：`dist/assets/index-Do8WhH45.js`、`dist/assets/index-CR1lFrLv.css`，資料層已進入正式 App bundle。
+- 新增測試：`apps/web/tests/integration/course-management.test.ts`、`apps/web/tests/e2e/course-management.spec.ts`。實際瀏覽器使用隔離測試資料、測試 origin 與正式建置，配額不足由測試注入 QuotaExceededError 驗證；未清除真實資料庫。
+- 桌面 Chromium / WebKit 橫向、820×1180 直向及既有 390px 窄版檢查，頁面沒有整體水平溢出；未測 iPadOS 軟鍵盤與真實持久性。
+- Playwright NO_COLOR / FORCE_COLOR 環境變數警告仍存在，測試成功。正式 PWA 暫未安裝或部署。
+
 ## 實機與功能驗收
 
 - iPad 實機驗證：NOT RUN。
-- ROADMAP T-01～T-18：P0 正式端到端驗收仍為 NOT RUN；M1-01 資料層相關 T-03/09/11/18 已有自動化部分驗證，詳細結果見上表。
-- Service Worker、離線就緒、課堂速記介面、教材、完整備份功能尚待後續工作。
+- ROADMAP T-01～T-18：P0 正式端到端實機驗收仍為 NOT RUN；T-02/03/09/11/18 已有自動化部分驗證。AC-10 的無科判速記、未歸類及重載保存已通過桌面雙瀏覽器端對端測試，事後歸位待 M1-03。
+- Service Worker、離線就緒、完整簡記／詳細速記與筆記編輯、科判歸位、教材、完整備份功能尚待後續工作。
 - 正式課堂使用須完成完整 P0 Gate 與 14 天實機驗收。
 
 ## 下一個最小增量
 
-M1-02（FR-01/05，AC-10）：在現有 Notebook 與 LocalRepository 上實作課程、課次、未歸類與示範資料標籤之本機 CRUD 及介面，擴充 repository 的查詢與修改能力，透過交易維護根節點、soft delete、封存、最近使用等規則，先測試資料用例，再串接前端畫面。
+M1-03（FR-02/03，AC-04）：以現有 mindMapNodes/rootNodeId 及本機課程、課次介面實作科判樹與大綱、增刪改移及收合排序、循環及同課程關聯檢查、節點搜尋與未歸類筆記歸位；維護原始筆記版本與 parentId 唯一階層關係，先測試資料用例，再串接前端。
 
 其他規格補強待相關工作包處理：垃圾桶還原規則、備份容量一致、乾淨環境匯入、離線狀態優先順序、筆記本機搜尋及引文來源定位；以空白課程與明確標示示範資料供測試，尚無授權教材。

@@ -4,7 +4,7 @@
 - [PRD](PRD.md)｜[ARCHITECTURE](ARCHITECTURE.md)｜[ROADMAP](ROADMAP.md)
 - P0 採 IndexedDB / Dexie；表名為本機 object store 名稱，並非 SQL DDL。P2 才建立關聯式伺服器 schema。
 
-M1-01 資料契約補充見 [ADR 0001](docs/adr/0001-local-note-data-contract.md)。以下欄位與索引已納入該決策。
+M1-01 資料契約補充見 [ADR 0001](docs/adr/0001-local-note-data-contract.md)，課程與課次管理見 [ADR 0002](docs/adr/0002-course-lesson-management.md)。以下欄位與索引已納入相關決策。
 
 ## 1. 共通規則
 
@@ -47,8 +47,8 @@ note.nodeId 可 null（未歸類）或掛到專用 inbox 節點；選定 P0 以 
 
 | Store | 主要欄位（型別） | 規則 |
 |---|---|---|
-| courses | title:string (1–200)、description?:string、status:active/archived、rootNodeId:UUID|null、language:"zh-TW" | P0 單人多課程；新增課程同一交易建立唯一有效根節點；刪除課程軟刪整體需確認。 |
-| lessons | courseId:UUID、localDate:string、title:string、order:int、activeNodeId:UUID|null、summary?:string | activeNodeId 同課程；開始課次可無節點。 |
+| courses | title:string (1–200)、description?:string、status:active/archived、rootNodeId:UUID|null、language:"zh-TW"、sourceKind?:manual/demo | P0 單人多課程；新增課程同一交易建立唯一有效根節點；未指定 sourceKind 視為 manual；刪除課程軟刪整體需確認。 |
+| lessons | courseId:UUID、localDate:string、title:string、order:int、activeNodeId:UUID|null、summary?:string、status?:active/archived | activeNodeId 同課程；開始課次可無節點；既有未指定 status 視為 active。 |
 | scriptures | title:string、canonicalId?:string、author?:string、translator?:string、edition?:string、catalogSource?:string、sourceUrl?:string、license?:string、attribution?:string | 名稱不等同版本；版本未知可空，canonicalId 非全來源唯一。 |
 | scriptureAliases | scriptureId:UUID、alias:string、normalizedAlias:string | 同 scripture + normalizedAlias 唯一；同別名可指向多版本。 |
 | scriptureSections | scriptureId:UUID、parentId:UUID|null、title:string、order:int、text?:string、locator?:object、sourceVersion?:string、sourceUrl?:string、license?:string | parent 同 scripture；原文字段僅已授權內容；locator 不明必須標示未知。 |
@@ -59,7 +59,7 @@ note.nodeId 可 null（未歸類）或掛到專用 inbox 節點；選定 P0 以 
 | drafts | id、courseId、lessonId、nodeId:null/UUID、editingNoteId:UUID|null、baseNoteRevision:int|null、noteType、fields:object、updatedAt、revision:int、clientMutationId:UUID | 支援新增及編輯草稿；寫入檢查草稿 revision；正式保存檢查原筆記 revision，成功時同交易清除草稿。 |
 | citationReferences | noteId:UUID、courseId:UUID、candidateId:UUID|null、origin:manual/sourceAdapter、passageText:string、workTitle:string、workId?:string、author?:string、translator?:string、edition?:string、volume?:string、chapter?:string、locator?:object、sourceUrl?:string、sourceName:string、sourceVersion?:string、license?:string、attribution?:string、retrievedAt?:string、verificationStatus:unverified/verified/retracted、confirmedAt?:string、confirmedBy?:string、confirmedNoteRevision?:int、passageHash?:string、replacesReferenceId:UUID|null | 手動可不知頁欄行，但須顯示「定位未核對」；不能自動 verified。verified 需使用者確認、confirmedNoteRevision 與當前 note contentRevision 一致，以及可查核出處（來源與可定位資訊）；撤回不刪史料；一 note 可多版本。 |
 | attachments | courseId:UUID、nodeId?:UUID、fileName:string、mimeType:string、sizeBytes:int、sha256:string、blob:Blob、license?:string、sourceDescription?:string | 有授權才能匯入；PDF 作附件，預設不向外部傳送；大小限制與空間確認。 |
-| appSettings | key:string、value:typed JSON、updatedAt:string | 近期典籍、目前課程/課次/節點、字級、顯示設定、離線檢查、最近備份時間；不寫 token。 |
+| appSettings | key:string、value:typed JSON、updatedAt:string | 近期典籍、currentContext（courseId/lessonId/nodeId）、recent-course:<courseId>、recent-lesson:<lessonId>、字級、顯示設定、離線檢查、最近備份時間；不寫 token。 |
 
 Reflection 初期以 noteType=reflection 保存，P2 有專門延伸欄位再新增 reflections，避免兩份筆記主資料。教授師開示速記使用 teaching 類別並註明「個人速記」；AI 補充另在 P1 以 provenance 記錄，不變成 teaching。
 
@@ -127,7 +127,7 @@ Confirmed -> Review（撤回最後一筆 verified 或線索修訂需重核）
 
 - 移動節點：讀祖先鏈及目標子節點，拒絕自連、跨課程或循環；同一交易更新 parentId、order 和 version（節點結構操作可依事件紀錄）。
 - 軟刪節點：若有筆記／子節點／附件，提供取消、移動筆記至未歸類／其他節點、連同 subtree 軟刪（明確提示）。P0 預設移動並保留筆記。
-- 解除課次／課程不硬刪原稿；課程封存仍可匯出。永久清除垃圾桶是獨立二次確認操作；有備份提示。
+- 解除課次／課程不硬刪原稿；父層 deletedAt 控制整體可見性，子資料保持原狀並可還原父層；已封存課程與課次唯讀，課程封存仍可匯出。永久清除垃圾桶是獨立二次確認操作；有備份提示。
 
 ## 6. JSON 範例
 

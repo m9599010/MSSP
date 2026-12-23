@@ -15,6 +15,7 @@ export interface Course extends BaseEntity {
   status: 'active' | 'archived';
   rootNodeId: UUID | null;
   language: 'zh-TW';
+  sourceKind?: 'manual' | 'demo';
 }
 
 export interface Lesson extends BaseEntity {
@@ -24,6 +25,7 @@ export interface Lesson extends BaseEntity {
   order: number;
   activeNodeId: UUID | null;
   summary?: string;
+  status?: 'active' | 'archived';
 }
 
 export interface Scripture extends BaseEntity {
