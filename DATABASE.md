@@ -4,6 +4,8 @@
 - [PRD](PRD.md)｜[ARCHITECTURE](ARCHITECTURE.md)｜[ROADMAP](ROADMAP.md)
 - P0 採 IndexedDB / Dexie；表名為本機 object store 名稱，並非 SQL DDL。P2 才建立關聯式伺服器 schema。
 
+M1-01 資料契約補充見 [ADR 0001](docs/adr/0001-local-note-data-contract.md)。以下欄位與索引已納入該決策。
+
 ## 1. 共通規則
 
 - 主鍵皆採 UUID；離線建資料不靠 server identity。已發佈 ID 永不重用，匯入不隨意重建 ID。
@@ -45,17 +47,17 @@ note.nodeId 可 null（未歸類）或掛到專用 inbox 節點；選定 P0 以 
 
 | Store | 主要欄位（型別） | 規則 |
 |---|---|---|
-| courses | title:string (1–200)、description?:string、status:active/archived、rootNodeId:UUID|null、language:"zh-TW" | P0 單人多課程；刪除課程軟刪整體需確認。 |
+| courses | title:string (1–200)、description?:string、status:active/archived、rootNodeId:UUID|null、language:"zh-TW" | P0 單人多課程；新增課程同一交易建立唯一有效根節點；刪除課程軟刪整體需確認。 |
 | lessons | courseId:UUID、localDate:string、title:string、order:int、activeNodeId:UUID|null、summary?:string | activeNodeId 同課程；開始課次可無節點。 |
 | scriptures | title:string、canonicalId?:string、author?:string、translator?:string、edition?:string、catalogSource?:string、sourceUrl?:string、license?:string、attribution?:string | 名稱不等同版本；版本未知可空，canonicalId 非全來源唯一。 |
 | scriptureAliases | scriptureId:UUID、alias:string、normalizedAlias:string | 同 scripture + normalizedAlias 唯一；同別名可指向多版本。 |
 | scriptureSections | scriptureId:UUID、parentId:UUID|null、title:string、order:int、text?:string、locator?:object、sourceVersion?:string、sourceUrl?:string、license?:string | parent 同 scripture；原文字段僅已授權內容；locator 不明必須標示未知。 |
 | mindMapNodes | courseId:UUID、parentId:UUID|null、title:string、nodeType:root/outline/scripture/handout/topic、sectionId:UUID|null、content?:string、order:int、collapsed:boolean、bookmarked:boolean、sourceKind:manual/scripture/handout/demo、sourceDescription?:string | 每 course 一個 active root；同 parent 排序穩定；刪除 subtree 前提示附掛資料。 |
 | mindMapEdges | courseId:UUID、fromNodeId:UUID、toNodeId:UUID、edgeType:"related"、label:string、origin:user/aiSuggested、status:proposed/accepted/rejected | P0 可不開放編輯（store 可 P2 再新增）；階層關聯只用 parentId，不同時雙寫樹邊。P2 語意邊允許循環但禁自連。 |
-| classNotes | courseId:UUID、lessonId:UUID、nodeId:UUID|null、noteType:citation/teaching/question/reflection/general、sourceHint?:string、fragmentStart?:string、fragmentEnd?:string、keywords:string[]、rawNote:string、searchStatus:NA/Pending/Searching/Candidates/Review/Confirmed/Unresolved、syncStatus:Local/Pending/Synced/Conflict、originalVersionId:UUID、latestVersionId:UUID、clientMutationId:UUID | noteType 非 citation 時 NA；引文至少 sourceHint、fragment、keywords 或 rawNote 其中一項非空；正文最大 20,000 字。P0 syncStatus 固定 Local。 |
-| noteVersions | id、noteId、revision:int、snapshot:object（限定欄位）、reason:created/edited/moved/restored、createdAt | append-only；原始版不可修改。snapshot 保存當時線索、文字、nodeId、noteType，禁止含環狀參照。 |
-| drafts | id、courseId、lessonId、nodeId:null/UUID、editingNoteId:UUID|null、noteType、fields:object、updatedAt、clientMutationId:UUID | 尚未建立正式 classNotes；保存成功時同交易清除。 |
-| citationReferences | noteId:UUID、courseId:UUID、candidateId:UUID|null、origin:manual/sourceAdapter、passageText:string、workTitle:string、workId?:string、author?:string、translator?:string、edition?:string、volume?:string、chapter?:string、locator?:object、sourceUrl?:string、sourceName:string、sourceVersion?:string、license?:string、attribution?:string、retrievedAt?:string、verificationStatus:unverified/verified/retracted、confirmedAt?:string、confirmedBy?:string、confirmedNoteRevision?:int、passageHash?:string、replacesReferenceId:UUID|null | 手動可不知頁欄行，但須顯示「定位未核對」；不能自動 verified。verified 需使用者確認、confirmedNoteRevision 與當前 note revision 一致，以及可查核出處（來源與可定位資訊）；撤回不刪史料；一 note 可多版本。 |
+| classNotes | courseId:UUID、lessonId:UUID、nodeId:UUID|null、noteType:citation/teaching/question/reflection/general、sourceHint?:string、fragmentStart?:string、fragmentEnd?:string、keywords:string[]、rawNote:string、rawInput?:string、contentRevision:int、searchStatus:NA/Pending/Searching/Candidates/Review/Confirmed/Unresolved、syncStatus:Local/Pending/Synced/Conflict、originalVersionId:UUID、latestVersionId:UUID、clientMutationId:UUID | noteType 非 citation 時 NA；引文至少 sourceHint、fragment、keywords、rawInput 或 rawNote 其中一項有實質線索；正文與原始簡記最大 20,000 字。contentRevision 僅內容異動時 +1，clientMutationId 固定為建立操作。P0 syncStatus 固定 Local。 |
+| noteVersions | id、noteId、revision:int、snapshot:object（限定欄位）、reason:created/edited/moved/restored、createdAt、clientMutationId:UUID、draftId?:UUID、draftRevision?:int | append-only；原始版不可修改。snapshot 保存當時線索、文字、原始簡記、nodeId、noteType、contentRevision，禁止含環狀參照。每次草稿正式保存的操作與草稿 ID 唯一。 |
+| drafts | id、courseId、lessonId、nodeId:null/UUID、editingNoteId:UUID|null、baseNoteRevision:int|null、noteType、fields:object、updatedAt、revision:int、clientMutationId:UUID | 支援新增及編輯草稿；寫入檢查草稿 revision；正式保存檢查原筆記 revision，成功時同交易清除草稿。 |
+| citationReferences | noteId:UUID、courseId:UUID、candidateId:UUID|null、origin:manual/sourceAdapter、passageText:string、workTitle:string、workId?:string、author?:string、translator?:string、edition?:string、volume?:string、chapter?:string、locator?:object、sourceUrl?:string、sourceName:string、sourceVersion?:string、license?:string、attribution?:string、retrievedAt?:string、verificationStatus:unverified/verified/retracted、confirmedAt?:string、confirmedBy?:string、confirmedNoteRevision?:int、passageHash?:string、replacesReferenceId:UUID|null | 手動可不知頁欄行，但須顯示「定位未核對」；不能自動 verified。verified 需使用者確認、confirmedNoteRevision 與當前 note contentRevision 一致，以及可查核出處（來源與可定位資訊）；撤回不刪史料；一 note 可多版本。 |
 | attachments | courseId:UUID、nodeId?:UUID、fileName:string、mimeType:string、sizeBytes:int、sha256:string、blob:Blob、license?:string、sourceDescription?:string | 有授權才能匯入；PDF 作附件，預設不向外部傳送；大小限制與空間確認。 |
 | appSettings | key:string、value:typed JSON、updatedAt:string | 近期典籍、目前課程/課次/節點、字級、顯示設定、離線檢查、最近備份時間；不寫 token。 |
 
@@ -74,7 +76,7 @@ const schemaV1 = {
   scriptureSections: "id,scriptureId,parentId,[scriptureId+order]",
   mindMapNodes: "id,courseId,parentId,[courseId+order],[parentId+order]",
   classNotes: "id,courseId,lessonId,nodeId,searchStatus,noteType,[courseId+searchStatus],[lessonId+createdAt],&clientMutationId",
-  noteVersions: "id,noteId,&[noteId+revision]",
+  noteVersions: "id,noteId,&[noteId+revision],&clientMutationId,&draftId",
   drafts: "id,courseId,lessonId,editingNoteId,updatedAt,&clientMutationId",
   citationReferences: "id,noteId,courseId,verificationStatus,candidateId",
   attachments: "id,courseId,nodeId,sha256",
@@ -116,7 +118,7 @@ Review -> Confirmed（使用者核對）
 Confirmed -> Review（撤回最後一筆 verified 或線索修訂需重核）
 ```
 
-- Confirmed 條件：存在至少一筆未撤回 verified reference、confirmedNoteRevision 對應本次核對的 note revision，且人工操作明確同意。修訂原始線索後，已確認引文先保留並標示基於舊 noteRevision（reference 保留 confirmedNoteRevision），新 revision 回 Review，確認後再變 Confirmed。
+- Confirmed 條件：存在至少一筆未撤回 verified reference、confirmedNoteRevision 對應本次核對的 note contentRevision，且人工操作明確同意。修訂原始線索後，已確認引文先保留並標示基於舊 contentRevision（reference 保留 confirmedNoteRevision），新內容版本回 Review，確認後再變 Confirmed。
 - job 狀態與 note 狀態是不同字段；舊 revision 任務完結不能誤標新版本已查。
 - 沒有結果並非經文不存在；Unresolved 顯示「無法確認」。P0 手動不必經過 Searching。
 - 所有狀態變遷驗證，重送不得產生重複 reference。禁止 UI 直接把候選改成 confirmed。
@@ -151,6 +153,7 @@ Confirmed -> Review（撤回最後一筆 verified 或線索修訂需重核）
   "createdAt": "2026-12-23T02:00:00.000Z",
   "updatedAt": "2026-12-23T02:00:00.000Z",
   "revision": 1,
+  "contentRevision": 1,
   "deletedAt": null
 }
 ```
