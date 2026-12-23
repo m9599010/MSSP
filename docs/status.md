@@ -201,7 +201,7 @@
 | npm run build | PASS | 66 modules；版本化 SW 1008edae375a1895ad36、9 項核心靜態資源 |
 | npm run test:e2e | PASS | 34/34（Chromium 17 / WebKit 17），1.2m；包含完整離線重開與正式筆記持久化 |
 
-- 部署：獨立 gh-pages 分支僅收錄 dist 靜態資源，GitHub Pages 設定須登入 repo 管理者啟用。候選 URL https://m9599010.github.io/MSSP/ （待實際驗證）。不修改 repo 可見性或啟用付費方案。
+- 部署：已推送 main 程式 commit d8ea6bb 與獨立 gh-pages 靜態資源 commit 0e60b00，遠端 refs 已核對。GitHub Pages 設定需 repo 管理者登入，確認 Deploy from a branch → gh-pages → /(root) → Save；候選 URL https://m9599010.github.io/MSSP/ 實測 HTTP 404，尚未發布。不修改 repo 可見性或啟用付費方案。
 - iPad Air 第五代 iPadOS 27.2.1 安裝及真機飛航模式驗收 NOT RUN，需由使用者操作。正式 P0 Gate、長期保留與備份尚未完成。
 
 ## 實機與功能驗收
