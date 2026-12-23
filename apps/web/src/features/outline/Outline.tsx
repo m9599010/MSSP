@@ -1,17 +1,20 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Notebook } from '../../application/notebook';
 import type { ClassNote, Course, Lesson, MindMapNode } from '../../domain/entities';
 import { ancestorIds, buildOutline, outlinePath, outlineRows, validMoveParent } from '../../domain/outline';
 import { errorMessage } from '../../shared/use-load';
+import { focusedOutlineRows } from '../../domain/mind-map-layout';
+import { MindMap } from './MindMap';
 
 type Form =
   | { kind: 'create'; parentId: string; title: string }
   | { kind: 'rename'; id: string; expectedRevision: number; title: string }
   | { kind: 'move'; id: string; expectedRevision: number; parentId: string; beforeNodeId: string | null };
 
-export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly, disabled = false, onChanged }: {
+export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly, disabled = false, onChanged, onSelectLessonNode }: {
   notebook: Notebook; course: Course; nodes: MindMapNode[]; lesson?: Lesson; notes?: ClassNote[];
   readOnly: boolean; disabled?: boolean; onChanged: () => void;
+  onSelectLessonNode?: (nodeId: string | null) => Promise<void>;
 }) {
   const model = useMemo(() => {
     try { return { tree: buildOutline(nodes, course.rootNodeId, course.id), error: '' }; }
@@ -27,15 +30,28 @@ export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly,
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState<string>();
   const [structureUnlocked, setStructureUnlocked] = useState(!lesson);
+  const [viewMode, setViewMode] = useState<'outline' | 'map'>('outline');
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [locateToken, setLocateToken] = useState(0);
+  const lastOutlineLocation = useRef(0);
   const pending = useRef(false);
   const { tree } = model;
+  const selectedId = lesson && !readOnly ? lesson.activeNodeId : localSelection;
+  useEffect(() => {
+    if (viewMode !== 'outline' || locateToken === lastOutlineLocation.current || selectedId === null) return;
+    const target = document.getElementById('outline-node-' + selectedId);
+    if (target) {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      lastOutlineLocation.current = locateToken;
+    }
+  }, [viewMode, locateToken, selectedId, nodes]);
   if (!tree) return <section className="outline-panel panel"><h2>科判大綱</h2><p role="alert" className="error">{model.error}</p><button onClick={onChanged}>重新讀取</button></section>;
 
   const activeTree = tree;
-  const selectedId = lesson && !readOnly ? lesson.activeNodeId : localSelection;
   const selected = selectedId ? tree.byId.get(selectedId) : undefined;
   const allRows = outlineRows(tree, '', new Set(tree.byId.keys()));
-  const rows = outlineRows(tree, query, expanded, collapsed);
+  const effectiveFocus = focusId !== null && tree.byId.has(focusId) ? focusId : null;
+  const rows = focusedOutlineRows(tree, query, expanded, collapsed, effectiveFocus);
   const selectedIndex = rows.findIndex((row) => row.node.id === selectedId);
   const locked = busy || disabled;
   const editable = !readOnly && !locked;
@@ -43,7 +59,7 @@ export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly,
   const noteCounts = new Map<string, number>();
   for (const note of notes) if (note.nodeId) noteCounts.set(note.nodeId, (noteCounts.get(note.nodeId) ?? 0) + 1);
 
-  async function perform(message: string, action: () => Promise<unknown>): Promise<boolean> {
+  async function perform(message: string, action: () => Promise<unknown>, refresh = true): Promise<boolean> {
     if (pending.current || disabled) return false;
     pending.current = true;
     setBusy(true);
@@ -52,7 +68,7 @@ export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly,
     try {
       await action();
       setFeedback(message);
-      onChanged();
+      if (refresh) onChanged();
       return true;
     } catch (failure) {
       setError(errorMessage(failure));
@@ -70,20 +86,46 @@ export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly,
     setQuery('');
   }
 
-  async function select(id: string | null) {
+  function locate(id: string) {
+    if (effectiveFocus && id !== effectiveFocus && !ancestorIds(activeTree, id).includes(effectiveFocus)) {
+      setFocusId(id === activeTree.root.id ? null : id);
+    }
+    reveal(id);
+    setLocateToken((value) => value + 1);
+  }
+
+  async function select(id: string | null, center = true) {
     if (locked || form) return;
     if (lesson && !readOnly) {
-      if (!(await perform('已選取節點', () => notebook.selectLessonNode({
+      if (!(await perform('已選取節點', () => onSelectLessonNode ? onSelectLessonNode(id) : notebook.selectLessonNode({
         id: lesson.id, expectedRevision: lesson.revision, nodeId: id,
-      })))) return;
+      }), !onSelectLessonNode))) return;
     }
     setLocalSelection(id);
-    if (id !== null) reveal(id);
-    else setQuery('');
+    if (id !== null) {
+      const outsideFocus = effectiveFocus && id !== effectiveFocus && !ancestorIds(activeTree, id).includes(effectiveFocus);
+      if (center || query.trim() || outsideFocus) locate(id);
+      else reveal(id);
+    } else {
+      setQuery('');
+      setFocusId(null);
+      setLocateToken((value) => value + 1);
+    }
+  }
+
+  function switchView(next: 'outline' | 'map') {
+    if (next === viewMode || busy || form) return;
+    if (selected && !query.trim()) locate(selected.id);
+    else setLocateToken((value) => value + 1);
+    setViewMode(next);
+  }
+
+  function isCollapsed(node: MindMapNode) {
+    return collapsed.has(node.id) || (!expanded.has(node.id) && node.collapsed);
   }
 
   function toggle(node: MindMapNode) {
-    const closed = collapsed.has(node.id) || (!expanded.has(node.id) && node.collapsed);
+    const closed = isCollapsed(node);
     if (readOnly) {
       setExpanded((old) => { const next = new Set(old); if (closed) next.add(node.id); else next.delete(node.id); return next; });
       setCollapsed((old) => { const next = new Set(old); if (closed) next.delete(node.id); else next.add(node.id); return next; });
@@ -132,15 +174,35 @@ export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly,
   const bookmarks = allRows.filter(({ node }) => node.bookmarked);
 
   return (
-    <section className="panel outline-panel" aria-label="科判大綱">
+    <section className="panel outline-panel" aria-label={viewMode === 'outline' ? '科判大綱' : '科判心智圖'}>
       <div className="page-heading">
-        <div><h2>科判大綱</h2><p className="muted">{course.sourceKind === 'demo' ? '示範資料' : '使用者建立的科判'} · {nodes.length - 1} 個子節點</p></div>
+        <div><h2>{viewMode === 'outline' ? '科判大綱' : '科判心智圖'}</h2><p className="muted">{course.sourceKind === 'demo' ? '示範資料' : '使用者建立的科判'} · {nodes.length - 1} 個子節點</p></div>
         {!readOnly && <div className="actions">
           {lesson && <button type="button" aria-pressed={structureUnlocked} disabled={locked || Boolean(form)}
             onClick={() => setStructureUnlocked((value) => !value)}>{structureUnlocked ? '完成科判編輯' : '編輯科判'}</button>}
           {structureUnlocked && <button className="primary-button" disabled={!structureEditable || Boolean(form)} onClick={() => setForm({ kind: 'create', parentId: selected?.id ?? tree.root.id, title: '' })}>＋ 新增節點</button>}
         </div>}
       </div>
+      <div className="filters outline-view-tabs" role="group" aria-label="科判檢視">
+        <button type="button" aria-pressed={viewMode === 'outline'} disabled={busy || Boolean(form)} onClick={() => switchView('outline')}>大綱</button>
+        <button type="button" aria-pressed={viewMode === 'map'} disabled={busy || Boolean(form)} onClick={() => switchView('map')}>心智圖</button>
+        <button type="button" aria-pressed={effectiveFocus !== null}
+          disabled={busy || Boolean(form) || (!effectiveFocus && (!selected || selected.id === tree.root.id))}
+          onClick={() => {
+            setFocusId(effectiveFocus ? null : selected?.id ?? null);
+            if (selected) reveal(selected.id);
+            setLocateToken((value) => value + 1);
+          }}>專注模式</button>
+      </div>
+      {effectiveFocus && <div className="focus-info">
+        <p className="preserve"><strong>專注分支：</strong>{outlinePath(tree, effectiveFocus)}</p>
+        {query.trim() && <p className="muted">搜尋期間顯示全課程符合結果。</p>}
+        {selected && selected.id !== effectiveFocus && selected.id !== tree.root.id && <button type="button" disabled={busy || Boolean(form)} onClick={() => {
+          setFocusId(selected.id);
+          reveal(selected.id);
+          setLocateToken((value) => value + 1);
+        }}>專注目前分支</button>}
+      </div>}
       <label className="outline-search">搜尋科判<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="節點名稱、文字或來源" /></label>
       {query.trim() && <p role="status" className="muted">搜尋結果 {rows.filter((row) => row.matched).length} 個節點（含其上層路徑）</p>}
       {bookmarks.length > 0 && <div className="actions outline-bookmarks" aria-label="節點書籤"><span className="muted">書籤</span>{bookmarks.map(({ node }) => <button key={node.id} disabled={locked || Boolean(form)} onClick={() => void select(node.id)}>{node.title}</button>)}</div>}
@@ -148,7 +210,7 @@ export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly,
         <p className="preserve"><strong>選取：</strong>{selected ? outlinePath(tree, selected.id) : '未歸類'}</p>
         <div className="actions">
           {lesson && <button onClick={() => void select(null)} disabled={locked || Boolean(form) || selectedId === null}>選取未歸類</button>}
-          {selected && <button onClick={() => reveal(selected.id)} disabled={locked || Boolean(form)}>定位目前節點</button>}
+          {selected && <button onClick={() => locate(selected.id)} disabled={busy || Boolean(form)}>定位目前節點</button>}
           <button disabled={locked || Boolean(form) || selectedIndex <= 0} onClick={() => { const row = rows[selectedIndex - 1]; if (row) void select(row.node.id); }}>上一節點</button>
           <button disabled={locked || Boolean(form) || selectedIndex < 0 || selectedIndex >= rows.length - 1} onClick={() => { const row = rows[selectedIndex + 1]; if (row) void select(row.node.id); }}>下一節點</button>
           {!readOnly && selected && <>
@@ -180,13 +242,16 @@ export function Outline({ notebook, course, nodes, lesson, notes = [], readOnly,
         </>}
         <div className="actions"><button className="primary-button" type="submit" disabled={!structureEditable}>儲存節點</button><button type="button" disabled={busy} onClick={() => setForm(undefined)}>取消</button></div>
       </form>}
-      {rows.length === 0 ? <p className="muted">找不到符合的節點。</p> : <ul className="outline-list" aria-label="科判節點">
+      {viewMode === 'map' ? <MindMap tree={tree} rows={rows} selectedId={selectedId} noteCounts={noteCounts}
+        showCounts={lesson !== undefined} query={query} locateToken={locateToken} disabled={locked || Boolean(form)}
+        isCollapsed={isCollapsed} onSelect={(id) => void select(id, false)} onCollapse={toggle} /> :
+      rows.length === 0 ? <p className="muted">找不到符合的節點。</p> : <ul className="outline-list" aria-label="科判節點">
         {rows.map(({ node, depth, hasChildren, matched }) => {
-          const closed = collapsed.has(node.id) || (!expanded.has(node.id) && node.collapsed);
+          const closed = isCollapsed(node);
           const targetParent = node.parentId ?? node.id;
           const dropAllowed = Boolean(dragging && dragging !== node.id && validMoveParent(tree, dragging, targetParent));
           return <li className={'outline-row' + (node.id === selectedId ? ' selected' : '') + (matched ? ' matched' : '') + (dropAllowed ? ' drop-target' : '')}
-            key={node.id} aria-label={outlinePath(tree, node.id)} style={{ paddingInlineStart: Math.min(depth, 8) * 12 }}
+            key={node.id} id={'outline-node-' + node.id} aria-label={outlinePath(tree, node.id)} style={{ paddingInlineStart: Math.min(depth, 8) * 12 }}
             onDragOver={(event) => { if (structureEditable && dropAllowed) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
             onDrop={(event) => {
               if (!structureEditable || !dropAllowed || !dragging) return;

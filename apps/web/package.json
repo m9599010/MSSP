@@ -16,6 +16,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@xyflow/react": "13.1.0",
     "dexie": "4.4.7",
     "react": "19.3.1",
     "react-dom": "19.3.1",

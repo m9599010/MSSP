@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataError } from '../domain/data-errors';
 
 export function errorMessage(error: unknown): string {
@@ -9,20 +9,31 @@ export function useLoad<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
   const [request, setRequest] = useState(0);
+  const generation = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    const current = ++generation.current;
     void load().then((result) => {
-      if (!cancelled) {
+      if (!cancelled && current === generation.current) {
         setData(result);
         setError('');
       }
     }, (failure: unknown) => {
-      if (!cancelled) setError(errorMessage(failure));
+      if (!cancelled && current === generation.current) setError(errorMessage(failure));
     });
     return () => { cancelled = true; };
   }, [load, request]);
 
-  const reload = useCallback(() => setRequest((value) => value + 1), []);
-  return { data, error, reload };
+  const reload = useCallback(() => {
+    generation.current += 1;
+    setRequest((value) => value + 1);
+  }, []);
+  const applyCommitted = useCallback((update: (current: T | undefined) => T | undefined) => {
+    generation.current += 1;
+    setData(update);
+    setError('');
+    setRequest((value) => value + 1);
+  }, []);
+  return { data, error, reload, applyCommitted };
 }

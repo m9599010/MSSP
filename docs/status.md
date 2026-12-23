@@ -1,8 +1,8 @@
 # 專案接續作業說明
 
 - 日期：2026-12-23（Asia/Taipei）
-- 當前階段：P0 / M1-04 完整課堂速記（完成，PASS）
-- 需求 ID：FR-04～06；AC-02/03/09/10/11（課堂速記、草稿、修訂及保存錯誤；手動引文核對屬 M1-06）
+- 當前階段：P0 / M1-05 心智圖與觸控（完成，PASS；實機待驗）
+- 需求 ID：FR-03；AC-04（同源科判樹、心智圖、大綱、定位與筆記附掛）
 - 專案版本：0.0.1（開發版；IndexedDB schema v1）
 
 ## M0-02 專案骨架（歷史）
@@ -129,7 +129,7 @@
 - 新增測試：`apps/web/tests/unit/outline.test.ts`、`apps/web/tests/integration/outline-repository.test.ts`、`apps/web/tests/e2e/outline.spec.ts`。
 - 首次 E2E 16/18 通過，兩項歸位流程測試在原生 select 的精確 getByLabel 定位等待超時，已依當時瀏覽器 accessibility snapshot 改用 combobox role 與名稱定位；另加入課次科判預設編輯鎖定，重新正式建置後 18/18 測試通過。
 
-## M1-04 完成項目與決策
+## M1-04 完成項目與決策（歷史，commit 5482d71 已推送 origin/main）
 
 - 課次正式介面加入五種快速記錄入口：引文、開示速記、疑問、心得、一般筆記；預設附掛有效當前節點，亦可直接新增未歸類筆記。桌面橫向大綱與速記雙欄，直向為響應式單欄。
 - 引文簡記支援任意片段及 @典籍｜前文｜後文｜重點 解析預覽；全／半形分隔符皆可。原始 rawInput 逐字保存，不自動正規化或補造全文。詳細模式提供選填典籍、前文、後文、任意片段／重點及關鍵字；切換模式共用草稿，保留全部文字與解析欄位。獨立詳細重點不因修改既有簡記而遺失。
@@ -157,15 +157,42 @@
 - 終端與瀏覽器使用隔離假資料。故障測試注入配額與 Clipboard 拒絕，確認資料回滾、原文可選取、重試成功；未改動真實使用者資料。初次 typecheck 捕捉測試 tuple 索引型別，明確定義 tuple 後全數通過。Playwright NO_COLOR / FORCE_COLOR 警告不影響測試。
 - 桌面瀏覽器橫向及 820×1180 直向操作、既有窄版回歸通過；未將這些測試視為 iPad 實機或速記時間驗收。
 
+## M1-05 完成項目與決策
+
+- 課程及課次頁面提供 React Flow 心智圖及大綱切換。節點與連線是既有 parentId 科判樹的投影，使用原 UUID、同源排序、收合、搜尋、書籤及選取；顯示節點種類、完整路徑與本課次筆記數。
+- 畫布支援拖曳平移、雙指捏合縮放、觸控縮放按鈕、trackpad 平移、全圖置中及目前節點定位。專注模式僅呈現選取分支，保留完整路徑；全課程搜尋可跨分支選取。
+- 課次選取等待 IndexedDB 交易提交才更新 Lesson.activeNodeId，並防止過期讀取覆蓋；交易進行中鎖定速記入口，失敗保留原附掛位置。已開啟草稿在切換檢視時保持內容與附掛節點。
+- 節點結構編輯使用既有 M1-03 交易、課次編輯鎖及排序控制；未新增圖形座標欄位或語意連線。使用純規則配置，500 節點 fixture 驗證樹形投影。
+- 新增 React Flow @xyflow/react 13.1.0（MIT）精確鎖版；以本機靜態資源載入依賴及樣式。沿用 IndexedDB schema v1。決策詳 [ADR 0005](adr/0005-mind-map-view.md)。沒有外部 CDN、正式部署或資料庫重置。
+
+## M1-05 測試結果
+
+測試日期 2026-12-23，Windows x64 10.0.19043，Node 24.15.0，npm 11.12.1，Chromium 161.0.8219.4 / WebKit 27.2。命令於 apps/web 執行。
+
+| 命令 | 結果 | 證據 |
+|---|---|---|
+| `npm ci --prefer-offline` | PASS | 204 套件重新安裝，audit 205 套件，0 已知漏洞 |
+| `npm run typecheck` | PASS | TypeScript strict |
+| `npm run lint` | PASS | ESLint 10 |
+| `npm run test` | PASS | 9 test files，58 tests passed（24 unit / 34 integration），2.89s |
+| `npm run build` | PASS | Vite 8.4.5；65 modules；主 JS 424.71 kB（gzip 131.87 kB），心智圖依賴 JS 258.79 kB（gzip 88.42 kB），runtime 0.59 kB，CSS 合計 25.45 kB |
+| `npm run test:e2e` | PASS | 32 passed（Chromium 16 / WebKit 16），1.1m；共用選取與筆記附掛、草稿切換、定位、縮放、平移、專注搜尋、交易失敗及重載、既有回歸 |
+
+- Lockfile SHA-256：`4d361847c0176fb194c1fefb1041c2c797720d5c364d2d9eb0f79d15cb2d70f1`。
+- 建置產物：`dist/assets/index-BpeX667a.js`、`mindmap-vendor-B4yXnMPz.js`、`rolldown-runtime-Dl_DZoUm.js`、`index-DkXu_wUf.css`、`mindmap-vendor-BNjmgm1_.css`。HTML 靜態載入本機資源，後續 Service Worker 需完整預快取。
+- 新增測試：`apps/web/tests/unit/mind-map-layout.test.ts`、`apps/web/tests/e2e/mind-map.spec.ts`。測試用人工建立課程及筆記，Chromium CDP 模擬雙指及單指觸控；WebKit 使用實際 tap 與合成觸控事件呼叫畫布事件處理器。測試注入選取交易配額錯誤驗證重試與原附掛位置。
+- 首輪縮放測試因非同步置中時序未同步而失敗，WebKit 不支援測試直接建構 Touch；調整驗證及觸控事件模擬。完整回歸首輪 31/32 通過，WebKit 搜尋後切至心智圖的節點初始化等待造成圖面未定位，改以既有固定尺寸與畫布就緒定位後，該流程獨立重測通過。
+- 建置存在 react-compiler-runtime 的 module-level directive 警告，Playwright 存在 NO_COLOR / FORCE_COLOR 環境變數警告。依賴拆分後每個 JS chunk 小於 500 kB；iPad 實機啟動效能尚待驗證。
+
 ## 實機與功能驗收
 
-- iPad 實機驗證：NOT RUN。
-- ROADMAP T-01～T-18：P0 正式端到端實機驗收仍為 NOT RUN；T-02/03/04/09/10/11/18 已有自動化部分驗證。AC-02/03/10/11 的片段速記、草稿復原、未歸類歸位及儲存錯誤已通過桌面雙瀏覽器測試；AC-09 的修訂與原始版本已驗證，手動引文核對待 M1-06。AC-04 的節點身份、移動、收合、選取與附掛筆記已測，心智圖／大綱切換待 M1-05。
-- Service Worker、離線就緒、科判軟刪與子樹垃圾桶重掛、心智圖、手動引文核對、教材、完整備份功能尚待後續工作。
+- iPad Air 第五代（iPadOS 27.2.1）實機驗證：NOT RUN。觸控、軟鍵盤、200% 字級、VoiceOver、500 節點畫布效能、PWA 安裝與離線重新啟動待實機驗收。
+- ROADMAP T-01～T-18：P0 正式端到端實機驗收仍為 NOT RUN；T-02/03/04/09/10/11/18 已有自動化部分驗證。AC-02/03/10/11 的片段速記、草稿復原、未歸類歸位及儲存錯誤已通過桌面雙瀏覽器測試；AC-09 的修訂與原始版本已驗證，手動引文核對待 M1-06。AC-04 自動化驗證涵蓋節點身份、移動、收合、選取、筆記附掛與心智圖／大綱切換。
+- Service Worker、離線就緒、科判軟刪與子樹垃圾桶重掛、手動引文核對、教材、完整備份功能尚待後續工作。
 - 正式課堂使用須完成完整 P0 Gate 與 14 天實機驗收。
 
 ## 下一個最小增量
 
-M1-05（FR-03，AC-04）：沿用現有 mindMapNodes、科判大綱、Lesson.activeNodeId 及完整速記，實作 React Flow 心智圖、觸控平移縮放、定位、專注模式及大綱／心智圖切換，驗證共用 nodeId、選取與筆記附掛關聯。
+M1-06（FR-07/08，AC-09）：引文待查清單、條件搜尋、本機手動引用、核對及撤回，沿用原始版本與 contentRevision 契約。
 
 其他規格補強待相關工作包處理：垃圾桶還原規則、備份容量一致、乾淨環境匯入、離線狀態優先順序、筆記本機搜尋及引文來源定位；以空白課程與明確標示示範資料供測試，尚無授權教材。

@@ -249,10 +249,11 @@ export function LessonPage({ notebook, courseId, lessonId }: { notebook: Noteboo
       deletedNotes: await notebook.listDeletedNotes(lessonId), preferences: await notebook.getScripturePreferences(),
     };
   }, [notebook, courseId, lessonId]);
-  const { data, error, reload } = useLoad(load);
+  const { data, error, reload, applyCommitted } = useLoad(load);
   const mutation = useMutation(reload);
   const [editing, setEditing] = useState(false);
   const [draftEditing, setDraftEditing] = useState(false);
+  const [selectionBusy, setSelectionBusy] = useState(false);
 
   if (data === undefined) return error ? <LoadError message={error} retry={reload} /> : <p role="status">正在讀取課次…</p>;
   if (data === null) return <section><h1>找不到課次</h1><Link to={'/courses/' + courseId}>返回課程</Link></section>;
@@ -261,6 +262,24 @@ export function LessonPage({ notebook, courseId, lessonId }: { notebook: Noteboo
   const courseActive = viewOf(overview.course) === 'active';
   const active = courseActive && viewOf(lesson) === 'active';
   const revision = { id: lesson.id, expectedRevision: lesson.revision };
+  function commitLesson(updated: typeof lesson) {
+    applyCommitted((current) => {
+      if (!current || current.item.lesson.id !== updated.id || current.item.lesson.revision > updated.revision) return current;
+      const item = { ...current.item, lesson: updated };
+      return { ...current, item, overview: { ...current.overview, lessons: current.overview.lessons.map((entry) =>
+        entry.lesson.id === updated.id ? item : entry) } };
+    });
+  }
+
+  async function selectNode(nodeId: string | null) {
+    setSelectionBusy(true);
+    try {
+      const updated = await notebook.selectLessonNode({ ...revision, nodeId });
+      commitLesson(updated);
+    } finally {
+      setSelectionBusy(false);
+    }
+  }
   const activeNode = nodes.find((node) => node.id === lesson.activeNodeId);
   const impact = '此課次保留 ' + item.noteCount + ' 筆筆記及 ' + item.draftCount + ' 份草稿。';
   let nodeOptions: { id: string; path: string }[] = [];
@@ -287,13 +306,13 @@ export function LessonPage({ notebook, courseId, lessonId }: { notebook: Noteboo
       {error && <LoadError message={error} retry={reload} />}
       <MutationFeedback {...mutation} />
       <div className="actions management-actions">
-        {active && <button disabled={mutation.busy || editing || draftEditing} onClick={() => setEditing(true)}>編輯課次</button>}
-        {courseActive && lesson.deletedAt === null && <button disabled={mutation.busy || editing || (active && draftEditing)} onClick={() => {
+        {active && <button disabled={mutation.busy || editing || draftEditing || selectionBusy} onClick={() => setEditing(true)}>編輯課次</button>}
+        {courseActive && lesson.deletedAt === null && <button disabled={mutation.busy || editing || selectionBusy || (active && draftEditing)} onClick={() => {
           const archive = viewOf(lesson) === 'active';
           if (archive && !window.confirm('確定封存此課次？\n' + impact)) return;
           void mutation.perform(archive ? '課次已封存' : '課次已取消封存', () => notebook.setLessonStatus({ ...revision, status: archive ? 'archived' : 'active' }));
         }}>{viewOf(lesson) === 'active' ? '封存課次' : '取消封存'}</button>}
-        {courseActive && lesson.deletedAt === null && <button className="danger-button" disabled={mutation.busy || editing || draftEditing} onClick={() => {
+        {courseActive && lesson.deletedAt === null && <button className="danger-button" disabled={mutation.busy || editing || draftEditing || selectionBusy} onClick={() => {
           if (window.confirm('確定將課次移至垃圾桶？\n' + impact + '\n之後可還原。')) {
             void mutation.perform('課次已移至垃圾桶', () => notebook.setLessonDeleted({ ...revision, deleted: true }));
           }
@@ -302,18 +321,18 @@ export function LessonPage({ notebook, courseId, lessonId }: { notebook: Noteboo
       </div>
       {!active && <p className="muted">此課次目前可閱讀，恢復使用後可繼續記錄。</p>}
       {editing && active && <LessonForm lesson={lesson} nodes={nodes} onCancel={() => setEditing(false)} onSubmit={async (title, localDate, activeNodeId, summary, expectedRevision) => {
-        await notebook.updateLesson({ ...revision, expectedRevision: expectedRevision ?? revision.expectedRevision, title, localDate, activeNodeId, summary });
+        const updated = await notebook.updateLesson({ ...revision, expectedRevision: expectedRevision ?? revision.expectedRevision, title, localDate, activeNodeId, summary });
+        commitLesson(updated);
         setEditing(false);
-        reload();
       }} />}
       <div className="lesson-workspace">
         <Outline notebook={notebook} course={overview.course} nodes={nodes} lesson={lesson} notes={data.notes}
-          readOnly={!active} disabled={editing || mutation.busy || draftEditing} onChanged={reload} />
+          readOnly={!active} disabled={editing || mutation.busy || draftEditing || selectionBusy} onChanged={reload} onSelectLessonNode={selectNode} />
         <UnclassifiedNotes notebook={notebook} courseId={courseId} lessonId={lessonId} activeNodeId={lesson.activeNodeId}
           notes={data.notes.filter((note) => note.nodeId === null)} drafts={data.drafts.filter((draft) => draft.nodeId === null)}
           assignedNotes={data.notes.filter((note) => note.nodeId !== null)} assignedDrafts={data.drafts.filter((draft) => draft.nodeId !== null)}
           deletedNotes={data.deletedNotes} nodeOptions={nodeOptions} preferences={data.preferences}
-          readOnly={!active} disabled={editing || mutation.busy} onEditingChange={setDraftEditing} onChanged={reload} />
+          readOnly={!active} disabled={editing || mutation.busy || selectionBusy} onEditingChange={setDraftEditing} onChanged={reload} />
       </div>
     </section>
   );
