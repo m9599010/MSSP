@@ -17,7 +17,7 @@ test('正式建置可啟動，且路由僅使用本機資源', async ({ page, ba
   await expect(page.getByRole('heading', { name: '課程', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '使用說明' }).click();
   await expect(page.getByRole('heading', { name: '使用說明' })).toBeVisible();
-  await expect(page.getByText('離線功能尚未啟用。', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: '重新檢查離線資源' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: '使用說明' })).toBeVisible();
   expect(external).toEqual([]);

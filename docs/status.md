@@ -1,8 +1,8 @@
 # 專案接續作業說明
 
 - 日期：2026-12-23（Asia/Taipei）
-- 當前階段：P0 / M1-05 心智圖與觸控（完成，PASS；實機待驗）
-- 需求 ID：FR-03；AC-04（同源科判樹、心智圖、大綱、定位與筆記附掛）
+- 當前階段：P0 / M2-03 最小離線 PWA 試用（最小試用完成，PASS；部署及實機待確認）
+- 需求 ID：FR-10；AC-01/05/08/11/12（最小離線試用，完整 Gate 尚待）
 - 專案版本：0.0.1（開發版；IndexedDB schema v1）
 
 ## M0-02 專案骨架（歷史）
@@ -157,7 +157,7 @@
 - 終端與瀏覽器使用隔離假資料。故障測試注入配額與 Clipboard 拒絕，確認資料回滾、原文可選取、重試成功；未改動真實使用者資料。初次 typecheck 捕捉測試 tuple 索引型別，明確定義 tuple 後全數通過。Playwright NO_COLOR / FORCE_COLOR 警告不影響測試。
 - 桌面瀏覽器橫向及 820×1180 直向操作、既有窄版回歸通過；未將這些測試視為 iPad 實機或速記時間驗收。
 
-## M1-05 完成項目與決策
+## M1-05 完成項目與決策（歷史，commit 5c2a928 已推送 origin/main）
 
 - 課程及課次頁面提供 React Flow 心智圖及大綱切換。節點與連線是既有 parentId 科判樹的投影，使用原 UUID、同源排序、收合、搜尋、書籤及選取；顯示節點種類、完整路徑與本課次筆記數。
 - 畫布支援拖曳平移、雙指捏合縮放、觸控縮放按鈕、trackpad 平移、全圖置中及目前節點定位。專注模式僅呈現選取分支，保留完整路徑；全課程搜尋可跨分支選取。
@@ -184,11 +184,31 @@
 - 首輪縮放測試因非同步置中時序未同步而失敗，WebKit 不支援測試直接建構 Touch；調整驗證及觸控事件模擬。完整回歸首輪 31/32 通過，WebKit 搜尋後切至心智圖的節點初始化等待造成圖面未定位，改以既有固定尺寸與畫布就緒定位後，該流程獨立重測通過。
 - 建置存在 react-compiler-runtime 的 module-level directive 警告，Playwright 存在 NO_COLOR / FORCE_COLOR 環境變數警告。依賴拆分後每個 JS chunk 小於 500 kB；iPad 實機啟動效能尚待驗證。
 
+## M2-03 最小 PWA 離線試用（使用者批准提前執行）
+
+- 保留 M1-05 現有課程、心智圖、課堂速記、草稿及 IndexedDB schema v1。新增 web manifest、192/512 PNG icon、standalone 與自託管靜態資源。Vite 改用相對 base，支援 GitHub Pages 子路徑部署。
+- 依最小試用範圍採原生 Service Worker 與 Vite 建置產生的完整檔案清單及內容雜湊，無新增 npm 依賴。安裝時所有核心資源必須預快取成功；只處理同 scope 首頁導航及明列 GET 靜態檔，hash 路由照常使用。更新不強制 skipWaiting、不自動重新載入；舊 worker 退場後只清理本 scope 舊版 shell 快取；不刪除 IndexedDB。
+- 離線狀態須有實際控制中的 worker，逐一檢查核心 cache entry，並由 Notebook 執行 appSettings 交易內寫入、讀取、刪除獨立健康檢查 key；操作成功才顯示「離線就緒」。沒有將筆記或私密 API 回應加入快取。
+- 指南提供 iPad Safari 加入主畫面、雙次飛航模式關閉重開與測試筆記保存。課後有更新時關閉全部 App 視窗再重新開啟；沒有強制課中更新。完整備份、教材 checksum、儲存持久性申請、明確更新同意及多分頁／migration Gate 仍待後續 M2 作業。
+- 新增 tests/e2e/offline.spec.ts，雙瀏覽器以真正 offline context 測試先下載全部資源，關閉重開、建立課程與課次、心智圖切換、正式保存筆記並確認提交、再次離線開啟指定課次。首次測試發現 hash 導航需要移除 URL fragment 才比對 scope，已修正；WebKit 測試等待明確保存狀態才關閉。
+- 測試環境與 M1-05 相同；lockfile 未變（SHA-256 4d361847c0176fb194c1fefb1041c2c797720d5c364d2d9eb0f79d15cb2d70f1）。
+
+| 命令 | 結果 | 證據 |
+|---|---|---|
+| npm run typecheck | PASS | TypeScript strict |
+| npm run lint | PASS | ESLint 10 |
+| npm run test | PASS | 58/58（24 unit / 34 integration） |
+| npm run build | PASS | 66 modules；版本化 SW 1008edae375a1895ad36、9 項核心靜態資源 |
+| npm run test:e2e | PASS | 34/34（Chromium 17 / WebKit 17），1.2m；包含完整離線重開與正式筆記持久化 |
+
+- 部署：獨立 gh-pages 分支僅收錄 dist 靜態資源，GitHub Pages 設定須登入 repo 管理者啟用。候選 URL https://m9599010.github.io/MSSP/ （待實際驗證）。不修改 repo 可見性或啟用付費方案。
+- iPad Air 第五代 iPadOS 27.2.1 安裝及真機飛航模式驗收 NOT RUN，需由使用者操作。正式 P0 Gate、長期保留與備份尚未完成。
+
 ## 實機與功能驗收
 
 - iPad Air 第五代（iPadOS 27.2.1）實機驗證：NOT RUN。觸控、軟鍵盤、200% 字級、VoiceOver、500 節點畫布效能、PWA 安裝與離線重新啟動待實機驗收。
 - ROADMAP T-01～T-18：P0 正式端到端實機驗收仍為 NOT RUN；T-02/03/04/09/10/11/18 已有自動化部分驗證。AC-02/03/10/11 的片段速記、草稿復原、未歸類歸位及儲存錯誤已通過桌面雙瀏覽器測試；AC-09 的修訂與原始版本已驗證，手動引文核對待 M1-06。AC-04 自動化驗證涵蓋節點身份、移動、收合、選取、筆記附掛與心智圖／大綱切換。
-- Service Worker、離線就緒、科判軟刪與子樹垃圾桶重掛、手動引文核對、教材、完整備份功能尚待後續工作。
+- 完整 Service Worker 更新與遷移驗收、教材離線完整性、科判軟刪與子樹垃圾桶重掛、手動引文核對、教材、完整備份功能尚待後續工作。
 - 正式課堂使用須完成完整 P0 Gate 與 14 天實機驗收。
 
 ## 下一個最小增量

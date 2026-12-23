@@ -1,0 +1,36 @@
+import { expect, test } from '@playwright/test';
+
+test('完整預快取後離線關閉重開、心智圖與筆記持久化', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await expect(page.getByLabel('離線狀態')).toHaveText('離線就緒', { timeout: 25000 });
+  await context.setOffline(true);
+  await page.close();
+  const offline = await context.newPage();
+  await offline.goto('http://localhost:4173/');
+  await expect(offline.getByLabel('離線狀態')).toHaveText('離線就緒', { timeout: 25000 });
+  await offline.getByRole('button', { name: '＋ 新增課程' }).click();
+  await offline.getByLabel('課程名稱').fill('離線測試課程');
+  await offline.getByRole('button', { name: '儲存課程' }).click();
+  await offline.getByRole('button', { name: '＋ 新增課次' }).click();
+  await offline.getByLabel('課次名稱').fill('離線測試課次');
+  await offline.getByLabel('課次日期').fill('2026-12-23');
+  await offline.getByRole('combobox', { name: '目前節點' }).selectOption({ label: '課程根節點：離線測試課程' });
+  await offline.getByRole('button', { name: '儲存課次' }).click();
+  await expect(offline.getByRole('heading', { name: '離線測試課次' })).toBeVisible();
+  await expect(offline.getByRole('button', { name: '選取節點 離線測試課程' })).toHaveAttribute('aria-pressed', 'true');
+  await offline.getByRole('button', { name: '心智圖', exact: true }).click();
+  await expect(offline.getByRole('button', { name: '心智圖', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(offline.getByRole('button', { name: '選取心智圖節點 離線測試課程' })).toHaveAttribute('aria-pressed', 'true');
+  await offline.getByRole('button', { name: '＋ 引文', exact: true }).click();
+  await offline.getByLabel('筆記文字').fill('自製離線引文');
+  await offline.getByRole('button', { name: '儲存筆記' }).click();
+  await expect(offline.getByText('筆記已儲存', { exact: true })).toBeVisible();
+  await expect(offline.getByRole('region', { name: '已歸類筆記' }).getByText('自製離線引文', { exact: true })).toBeVisible();
+  const lessonUrl = offline.url();
+  await offline.close();
+  const reopened = await context.newPage();
+  await reopened.goto(lessonUrl);
+  await expect(reopened.getByText('自製離線引文', { exact: true })).toBeVisible();
+  await expect(reopened.getByLabel('離線狀態')).toHaveText('離線就緒');
+});

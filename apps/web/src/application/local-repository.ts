@@ -118,6 +118,7 @@ export interface SaveDraftResult {
 
 export interface LocalRepository {
   open(): Promise<void>;
+  checkStorage(): Promise<void>;
   close(): void;
   createCourse(input: CreateCourseInput): Promise<Course>;
   createLesson(input: CreateLessonInput): Promise<Lesson>;

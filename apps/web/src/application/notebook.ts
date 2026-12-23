@@ -5,6 +5,7 @@ export class Notebook {
   constructor(private readonly repository: LocalRepository) {}
 
   open() { return this.repository.open(); }
+  checkStorage() { return this.repository.checkStorage(); }
   close() { this.repository.close(); }
   createCourse(input: Parameters<LocalRepository['createCourse']>[0]) { return this.repository.createCourse(input); }
   createLesson(input: Parameters<LocalRepository['createLesson']>[0]) { return this.repository.createLesson(input); }

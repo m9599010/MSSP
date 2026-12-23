@@ -13,8 +13,8 @@ describe('初始導覽', () => {
     expect(renderRoute('/')).toContain('正在開啟本機資料庫');
   });
 
-  it('使用說明如實標示離線尚未啟用', () => {
-    expect(renderRoute('/guide')).toContain('離線功能尚未啟用');
+  it('使用說明在檢查完成前顯示準備狀態', () => {
+    expect(renderRoute('/guide')).toContain('正在檢查離線資源與本機儲存');
   });
 
   it('未知路由可返回課程', () => {

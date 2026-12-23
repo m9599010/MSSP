@@ -65,6 +65,15 @@ export class DexieLocalRepository implements LocalRepository {
     await run(() => this.db.open());
   }
 
+  async checkStorage(): Promise<void> {
+    await run(() => this.db.transaction('rw', this.db.appSettings, async () => {
+      const key = 'health-check:' + crypto.randomUUID();
+      await this.db.appSettings.add({ key, value: true, updatedAt: now() });
+      if ((await this.db.appSettings.get(key))?.value !== true) throw new Error('DB health check failed');
+      await this.db.appSettings.delete(key);
+    }));
+  }
+
   close(): void {
     this.db.close();
   }
