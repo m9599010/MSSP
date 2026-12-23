@@ -11,6 +11,10 @@ import {
 } from '../../domain/note-rules';
 import { DharmaNoteDatabase } from './database';
 import { buildOutline, type OutlineIndex, planNodeMove, requireOutlineNode } from '../../domain/outline';
+import {
+  DEFAULT_COMMON_SCRIPTURES, MAX_SCRIPTURE_SHORTCUTS, normalizeScriptureName, readScriptureNames,
+  type ScripturePreferences, uniqueScriptureNames,
+} from '../../domain/scripture-preferences';
 
 function now(): string {
   return new Date().toISOString();
@@ -412,6 +416,99 @@ export class DexieLocalRepository implements LocalRepository {
       .filter((note) => note.deletedAt === null).sortBy('createdAt'));
   }
 
+  listDeletedNotes(lessonId: string) {
+    return run(() => this.db.classNotes.where('lessonId').equals(lessonId)
+      .filter((note) => note.deletedAt !== null).sortBy('createdAt'));
+  }
+
+  async setNoteDeleted(input: DeletionInput): Promise<ClassNote> {
+    return run(() => this.db.transaction(
+      'rw', [this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.classNotes, this.db.noteVersions],
+      async () => {
+        const note = await this.db.classNotes.get(input.id);
+        checkRevision(note, input);
+        await this.requireContext(note.courseId, note.lessonId, input.deleted ? null : note.nodeId);
+        if ((note.deletedAt !== null) === input.deleted) return note;
+        const timestamp = now();
+        if (input.deleted) {
+          const removed = touch({ ...note, deletedAt: timestamp }, timestamp);
+          await this.db.classNotes.put(removed);
+          return removed;
+        }
+        const original = await this.db.noteVersions.get(note.originalVersionId);
+        const latest = await this.db.noteVersions.get(note.latestVersionId);
+        if (!original || !latest || original.noteId !== note.id || latest.noteId !== note.id) {
+          throw new DataError('INVALID_REFERENCE', '筆記歷史版本缺少必要資料，請先確認備份。');
+        }
+        const versionId = crypto.randomUUID();
+        const restored = touch({ ...note, deletedAt: null, latestVersionId: versionId }, timestamp);
+        await this.db.classNotes.put(restored);
+        await this.db.noteVersions.add({
+          id: versionId, noteId: note.id, revision: restored.revision, snapshot: snapshotNote(restored),
+          reason: 'restored', createdAt: timestamp, clientMutationId: crypto.randomUUID(),
+        });
+        return restored;
+      },
+    ));
+  }
+
+  async getScripturePreferences(): Promise<ScripturePreferences> {
+    return run(() => this.db.transaction('r', [this.db.appSettings, this.db.scriptures, this.db.scriptureAliases], async () => {
+      const [common, recent, keepSource, scriptures, aliases] = await Promise.all([
+        this.db.appSettings.get('commonScriptureNames'), this.db.appSettings.get('recentScriptureNames'),
+        this.db.appSettings.get('keepCitationSource'), this.db.scriptures.toArray(), this.db.scriptureAliases.toArray(),
+      ]);
+      const activeIds = new Set(scriptures.filter((entry) => entry.deletedAt === null).map((entry) => entry.id));
+      return {
+        common: readScriptureNames(common?.value, DEFAULT_COMMON_SCRIPTURES),
+        recent: readScriptureNames(recent?.value),
+        keepSource: keepSource?.value === true,
+        aliases: uniqueScriptureNames(aliases.filter((alias) => alias.deletedAt === null && activeIds.has(alias.scriptureId)).map((alias) => alias.alias)),
+      };
+    }));
+  }
+
+  private async rememberScriptureAlias(name: string, timestamp: string): Promise<void> {
+    const title = name.trim();
+    const normalizedAlias = normalizeScriptureName(title);
+    if (!normalizedAlias) return;
+    const aliases = await this.db.scriptureAliases.where('normalizedAlias').equals(normalizedAlias).toArray();
+    for (const alias of aliases) {
+      const scripture = await this.db.scriptures.get(alias.scriptureId);
+      if (alias.deletedAt === null && scripture?.deletedAt === null) return;
+    }
+    const scripture = { ...newEntity(timestamp), title, catalogSource: '手動輸入名稱（待查）' };
+    await this.db.scriptures.add(scripture);
+    await this.db.scriptureAliases.add({ ...newEntity(timestamp), scriptureId: scripture.id, alias: title, normalizedAlias });
+  }
+
+  async setCommonScripture(name: string, enabled: boolean): Promise<void> {
+    const title = name.trim();
+    if (!title) throw new DataError('VALIDATION', '請輸入典籍名稱。');
+    return run(() => this.db.transaction('rw', [this.db.appSettings, this.db.scriptures, this.db.scriptureAliases], async () => {
+      const setting = await this.db.appSettings.get('commonScriptureNames');
+      const current = readScriptureNames(setting?.value, DEFAULT_COMMON_SCRIPTURES);
+      const names = enabled ? uniqueScriptureNames([...current, title]) :
+        current.filter((entry) => normalizeScriptureName(entry) !== normalizeScriptureName(title));
+      if (names.length > MAX_SCRIPTURE_SHORTCUTS) throw new DataError('VALIDATION', '常用典籍最多可設定 8 個。');
+      const timestamp = now();
+      if (enabled) await this.rememberScriptureAlias(title, timestamp);
+      await this.db.appSettings.put({ key: 'commonScriptureNames', value: names, updatedAt: timestamp });
+    }));
+  }
+
+  async setKeepCitationSource(enabled: boolean): Promise<void> {
+    await run(() => this.db.appSettings.put({ key: 'keepCitationSource', value: enabled, updatedAt: now() }));
+  }
+
+  private async rememberRecentScripture(name: string, timestamp: string): Promise<void> {
+    if (name.trim() === '') return;
+    await this.rememberScriptureAlias(name, timestamp);
+    const current = await this.db.appSettings.get('recentScriptureNames');
+    const names = uniqueScriptureNames([name, ...readScriptureNames(current?.value)]).slice(0, MAX_SCRIPTURE_SHORTCUTS);
+    await this.db.appSettings.put({ key: 'recentScriptureNames', value: names, updatedAt: timestamp });
+  }
+
   listVersions(noteId: string) {
     return run(() => this.db.noteVersions.where('noteId').equals(noteId).sortBy('revision'));
   }
@@ -489,7 +586,7 @@ export class DexieLocalRepository implements LocalRepository {
         const draft: Draft = {
           id: request.id, clientMutationId: request.clientMutationId, courseId: request.courseId,
           lessonId: request.lessonId, nodeId: request.nodeId, editingNoteId: request.editingNoteId,
-          baseNoteRevision: request.baseNoteRevision, noteType: request.noteType,
+          baseNoteRevision: request.baseNoteRevision, noteType: request.noteType, entryMode: request.entryMode,
           fields: request.fields, updatedAt: now(), revision: (existing?.revision ?? 0) + 1,
         };
         await this.db.drafts.put(draft);
@@ -502,7 +599,7 @@ export class DexieLocalRepository implements LocalRepository {
     validateUuid(input.draftId);
     validateUuid(input.clientMutationId);
     return run(() => this.db.transaction(
-      'rw', [this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.classNotes, this.db.noteVersions, this.db.drafts],
+      'rw', [this.db.courses, this.db.lessons, this.db.mindMapNodes, this.db.classNotes, this.db.noteVersions, this.db.drafts, this.db.appSettings, this.db.scriptures, this.db.scriptureAliases],
       async () => {
         const receipt = await this.db.noteVersions.where('clientMutationId').equals(input.clientMutationId).first();
         if (receipt) {
@@ -525,6 +622,13 @@ export class DexieLocalRepository implements LocalRepository {
         validateNoteFields(draft.noteType, draft.fields, true);
         await this.requireContext(draft.courseId, draft.lessonId, draft.nodeId);
         const previous = await this.requireEditBase(draft, true);
+        if (previous) {
+          const original = await this.db.noteVersions.get(previous.originalVersionId);
+          const latest = await this.db.noteVersions.get(previous.latestVersionId);
+          if (!original || !latest || original.noteId !== previous.id || latest.noteId !== previous.id) {
+            throw new DataError('INVALID_REFERENCE', '筆記歷史版本缺少必要資料，請先確認備份。');
+          }
+        }
         const timestamp = now();
         const versionId = crypto.randomUUID();
         const changed = previous ? !sameNoteContent(previous, draft.noteType, draft.fields) : true;
@@ -551,6 +655,7 @@ export class DexieLocalRepository implements LocalRepository {
         if (previous) await this.db.classNotes.put(note);
         else await this.db.classNotes.add(note);
         await this.db.noteVersions.add(version);
+        if (note.noteType === 'citation' && note.sourceHint) await this.rememberRecentScripture(note.sourceHint, timestamp);
         await this.db.drafts.delete(draft.id);
         return { note, version, replayed: false };
       },

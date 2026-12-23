@@ -1,6 +1,6 @@
 import type { Notebook } from './notebook';
 import type { WriteDraftInput } from './local-repository';
-import type { Draft, NoteFields, NoteType } from '../domain/entities';
+import type { Draft, EntryMode, NoteFields, NoteType } from '../domain/entities';
 import { copyNoteFields } from '../domain/note-rules';
 
 /** Serialize draft writes so a delayed autosave cannot overwrite a newer committed draft. */
@@ -21,8 +21,8 @@ export class DraftSession {
 
   get dirty() { return !this.finished && this.generation !== this.writtenGeneration; }
 
-  update(noteType: NoteType, fields: NoteFields) {
-    this.input = { ...this.input, noteType, fields: copyNoteFields(fields) };
+  update(noteType: NoteType, fields: NoteFields, entryMode?: EntryMode) {
+    this.input = { ...this.input, noteType, fields: copyNoteFields(fields), entryMode: entryMode ?? this.input.entryMode };
     this.generation += 1;
   }
 

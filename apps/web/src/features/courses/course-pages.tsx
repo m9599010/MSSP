@@ -246,6 +246,7 @@ export function LessonPage({ notebook, courseId, lessonId }: { notebook: Noteboo
     return {
       overview, item, nodes: await notebook.listNodes(courseId),
       notes: await notebook.listNotes(lessonId), drafts: await notebook.listDrafts(lessonId),
+      deletedNotes: await notebook.listDeletedNotes(lessonId), preferences: await notebook.getScripturePreferences(),
     };
   }, [notebook, courseId, lessonId]);
   const { data, error, reload } = useLoad(load);
@@ -305,12 +306,15 @@ export function LessonPage({ notebook, courseId, lessonId }: { notebook: Noteboo
         setEditing(false);
         reload();
       }} />}
-      <Outline notebook={notebook} course={overview.course} nodes={nodes} lesson={lesson} notes={data.notes}
-        readOnly={!active} disabled={editing || mutation.busy || draftEditing} onChanged={reload} />
-      <UnclassifiedNotes notebook={notebook} courseId={courseId} lessonId={lessonId}
-        notes={data.notes.filter((note) => note.nodeId === null)} drafts={data.drafts.filter((draft) => draft.nodeId === null)}
-        assignedNotes={data.notes.filter((note) => note.nodeId !== null)} nodeOptions={nodeOptions}
-        readOnly={!active} disabled={editing || mutation.busy} onEditingChange={setDraftEditing} onChanged={reload} />
+      <div className="lesson-workspace">
+        <Outline notebook={notebook} course={overview.course} nodes={nodes} lesson={lesson} notes={data.notes}
+          readOnly={!active} disabled={editing || mutation.busy || draftEditing} onChanged={reload} />
+        <UnclassifiedNotes notebook={notebook} courseId={courseId} lessonId={lessonId} activeNodeId={lesson.activeNodeId}
+          notes={data.notes.filter((note) => note.nodeId === null)} drafts={data.drafts.filter((draft) => draft.nodeId === null)}
+          assignedNotes={data.notes.filter((note) => note.nodeId !== null)} assignedDrafts={data.drafts.filter((draft) => draft.nodeId !== null)}
+          deletedNotes={data.deletedNotes} nodeOptions={nodeOptions} preferences={data.preferences}
+          readOnly={!active} disabled={editing || mutation.busy} onEditingChange={setDraftEditing} onChanged={reload} />
+      </div>
     </section>
   );
 }

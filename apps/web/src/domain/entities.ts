@@ -73,6 +73,7 @@ export interface MindMapNode extends BaseEntity {
 }
 
 export type NoteType = 'citation' | 'teaching' | 'question' | 'reflection' | 'general';
+export type EntryMode = 'simple' | 'detailed';
 export type SearchStatus = 'NA' | 'Pending' | 'Searching' | 'Candidates' | 'Review' | 'Confirmed' | 'Unresolved';
 
 export interface NoteFields {
@@ -126,6 +127,7 @@ export interface Draft {
   editingNoteId: UUID | null;
   baseNoteRevision: number | null;
   noteType: NoteType;
+  entryMode?: EntryMode;
   fields: NoteFields;
   updatedAt: ISODateTime;
   revision: number;

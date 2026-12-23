@@ -132,6 +132,31 @@ textarea { resize: vertical; }
 .placement-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; margin-top: .8rem; }
 .placement-controls label { display: grid; gap: .25rem; min-width: 0; flex: 1 1 15rem; }
 .placement-controls p { flex: 1 0 100%; }
+.lesson-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.lesson-workspace > * { min-width: 0; }
+.lesson-workspace .outline-panel { margin-top: 0; }
+.quick-entry-section { margin-top: 0; }
+.quick-entry-actions { margin-bottom: 1rem; }
+.classroom-editor { max-width: none; }
+.classroom-editor .page-heading, .classroom-editor .mode-tabs { margin: 0; }
+.scripture-controls { display: grid; gap: .65rem; }
+.scripture-controls summary, .classroom-editor details > summary { min-height: 44px; padding: .4rem 0; cursor: pointer; color: var(--primary); }
+.scripture-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.scripture-shortcuts button { font-size: .9rem; }
+.scripture-shortcuts button[aria-pressed="true"] { border-color: var(--primary); background: #e2ebe5; color: var(--ink); }
+.scripture-shortcuts > .muted { flex-basis: 100%; }
+.scripture-settings { display: grid; gap: .75rem; margin: .6rem 0; padding: .75rem; border: 1px solid var(--border); border-radius: .4rem; }
+.edit-form .check-label { display: flex; align-items: center; gap: 1rem; min-height: 48px; }
+.check-label input { width: 24px; height: 24px; min-height: 24px; }
+.parse-preview { padding: .75rem; background: var(--background); border-radius: .4rem; }
+.parse-preview h4, .note-history h4 { margin-top: 0; }
+.note-history { border-top: 1px solid var(--border); padding-top: .8rem; margin-top: .8rem; }
+.note-history ol { padding-inline-start: 1.2rem; }
+.note-history li { padding: .6rem 0; border-bottom: 1px solid var(--border); }
+.note-trash > summary { min-height: 48px; padding: .6rem 0; color: var(--primary); cursor: pointer; }
+@media (min-width: 900px) {
+  .lesson-workspace { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+}
 @media (max-width: 520px) {
   .site-header { align-items: flex-start; flex-direction: column; gap: .3rem; }
   .page-heading { flex-direction: column; }

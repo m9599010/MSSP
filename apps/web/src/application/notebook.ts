@@ -34,5 +34,10 @@ export class Notebook {
   saveDraft(input: SaveDraftInput) { return this.repository.saveDraft(input); }
   getNote(id: string) { return this.repository.getNote(id); }
   listNotes(lessonId: string) { return this.repository.listNotes(lessonId); }
+  listDeletedNotes(lessonId: string) { return this.repository.listDeletedNotes(lessonId); }
+  setNoteDeleted(input: Parameters<LocalRepository['setNoteDeleted']>[0]) { return this.repository.setNoteDeleted(input); }
+  getScripturePreferences() { return this.repository.getScripturePreferences(); }
+  setCommonScripture(name: string, enabled: boolean) { return this.repository.setCommonScripture(name, enabled); }
+  setKeepCitationSource(enabled: boolean) { return this.repository.setKeepCitationSource(enabled); }
   listVersions(noteId: string) { return this.repository.listVersions(noteId); }
 }

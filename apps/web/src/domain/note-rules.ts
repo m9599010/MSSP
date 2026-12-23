@@ -21,7 +21,7 @@ export function validateNoteFields(type: NoteType, fields: NoteFields, requireCo
 
   if (!requireContent) return;
   const candidates = type === 'citation'
-    ? [...textFields, fields.rawNote, ...fields.keywords]
+    ? [fields.sourceHint, fields.fragmentStart, fields.fragmentEnd, fields.rawInput?.replace(/[@＠｜|]/gu, ''), fields.rawNote, ...fields.keywords]
     : [fields.rawNote];
   if (!candidates.some((text) => text !== undefined && /[\p{L}\p{N}\p{S}]/u.test(text))) {
     throw new DataError('VALIDATION', type === 'citation' ? '請輸入至少一項實質引文線索。' : '請輸入筆記正文。');

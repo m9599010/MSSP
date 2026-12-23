@@ -1,4 +1,5 @@
-import type { ClassNote, Course, Draft, Lesson, MindMapNode, NoteFields, NoteType, NoteVersion, UUID } from '../domain/entities';
+import type { ClassNote, Course, Draft, EntryMode, Lesson, MindMapNode, NoteFields, NoteType, NoteVersion, UUID } from '../domain/entities';
+import type { ScripturePreferences } from '../domain/scripture-preferences';
 
 export interface CreateCourseInput {
   title: string;
@@ -99,6 +100,7 @@ export interface WriteDraftInput {
   baseNoteRevision: number | null;
   expectedDraftRevision: number | null;
   noteType: NoteType;
+  entryMode?: EntryMode;
   fields: NoteFields;
 }
 
@@ -145,5 +147,10 @@ export interface LocalRepository {
   saveDraft(input: SaveDraftInput): Promise<SaveDraftResult>;
   getNote(id: UUID): Promise<ClassNote | undefined>;
   listNotes(lessonId: UUID): Promise<ClassNote[]>;
+  listDeletedNotes(lessonId: UUID): Promise<ClassNote[]>;
+  setNoteDeleted(input: DeletionInput): Promise<ClassNote>;
+  getScripturePreferences(): Promise<ScripturePreferences>;
+  setCommonScripture(name: string, enabled: boolean): Promise<void>;
+  setKeepCitationSource(enabled: boolean): Promise<void>;
   listVersions(noteId: UUID): Promise<NoteVersion[]>;
 }

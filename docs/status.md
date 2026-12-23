@@ -1,8 +1,8 @@
 # 專案接續作業說明
 
 - 日期：2026-12-23（Asia/Taipei）
-- 當前階段：P0 / M1-03 科判樹與大綱（完成，PASS）
-- 需求 ID：FR-02、FR-03；AC-04（科判結構與大綱）、AC-10（未歸類筆記事後歸位）
+- 當前階段：P0 / M1-04 完整課堂速記（完成，PASS）
+- 需求 ID：FR-04～06；AC-02/03/09/10/11（課堂速記、草稿、修訂及保存錯誤；手動引文核對屬 M1-06）
 - 專案版本：0.0.1（開發版；IndexedDB schema v1）
 
 ## M0-02 專案骨架（歷史）
@@ -102,7 +102,7 @@
 - 桌面 Chromium / WebKit 橫向、820×1180 直向及既有 390px 窄版檢查，頁面沒有整體水平溢出；未測 iPadOS 軟鍵盤與真實持久性。
 - Playwright NO_COLOR / FORCE_COLOR 環境變數警告仍存在，測試成功。正式 PWA 暫未安裝或部署。
 
-## M1-03 完成項目與決策
+## M1-03 完成項目與決策（歷史，commit f1545f6 已推送 origin/main）
 
 - 科判純規則與 repository 以既有 mindMapNodes / parentId / rootNodeId 建立唯一樹結構。驗證 ID、同課程有效父節點、唯一 root、連通性及無循環；新節點繼承 manual/demo 標籤，未建立權威科判資料。
 - 課程及課次頁面接入科判大綱，新增、改名、移動（選擇父節點與插入位置）、上下排序與桌面拖曳採共用交易；同層 order 更新保留節點 ID、子孫與附掛筆記，不雙寫語意邊。課次預設鎖定結構編輯，須明確點選編輯科判。
@@ -112,7 +112,7 @@
 - 詳見 [ADR 0003](adr/0003-outline-and-note-placement.md) 及 DATABASE.md。IndexedDB schema v1 與 lockfile 皆未變更，無新增相依套件；未部署、未重置正式資料庫。
 - 科判軟刪與子樹、附件、草稿重掛屬後續垃圾桶工作；M1-04 的完整速記及筆記編輯、M1-05 的心智圖切換仍待實作。
 
-## M1-03 測試結果
+## M1-03 測試結果（歷史）
 
 測試日期 2026-12-23，Windows x64 10.0.19043，Node 24.15.0，npm 11.12.1，Chromium 161.0.8219.4 / WebKit 27.2。命令於 apps/web 執行。
 
@@ -129,15 +129,43 @@
 - 新增測試：`apps/web/tests/unit/outline.test.ts`、`apps/web/tests/integration/outline-repository.test.ts`、`apps/web/tests/e2e/outline.spec.ts`。
 - 首次 E2E 16/18 通過，兩項歸位流程測試在原生 select 的精確 getByLabel 定位等待超時，已依當時瀏覽器 accessibility snapshot 改用 combobox role 與名稱定位；另加入課次科判預設編輯鎖定，重新正式建置後 18/18 測試通過。
 
+## M1-04 完成項目與決策
+
+- 課次正式介面加入五種快速記錄入口：引文、開示速記、疑問、心得、一般筆記；預設附掛有效當前節點，亦可直接新增未歸類筆記。桌面橫向大綱與速記雙欄，直向為響應式單欄。
+- 引文簡記支援任意片段及 @典籍｜前文｜後文｜重點 解析預覽；全／半形分隔符皆可。原始 rawInput 逐字保存，不自動正規化或補造全文。詳細模式提供選填典籍、前文、後文、任意片段／重點及關鍵字；切換模式共用草稿，保留全部文字與解析欄位。獨立詳細重點不因修改既有簡記而遺失。
+- 常用及近期典籍捷徑各最多 8 項，可編輯常用並選擇下一筆沿用來源。本機 ScriptureAlias 自動完成與名稱正規化去重；使用者手動名稱標示待查，沒有虛構 canonicalId 或原典。近期名稱、別名、正式筆記、原始／修訂版本與草稿移除同交易成功。
+- Draft.entryMode 為向後相容選填欄位，沿用 DraftSession 300ms debounce、序列化刷寫、保存 UUID、revision 檢查、草稿重開與網頁內導覽前刷寫；提交完成才顯示已儲存。
+- 已保存筆記可編輯，原始版本與所有修訂版本可查看。修訂檢查原始及最新歷史存在、編輯基準 revision，保留 originalVersionId，內容變動追加版本；已移除筆記進可還原垃圾桶，還原追加 reason=restored 版本，不改原稿與 contentRevision。科判軟刪／子樹重掛仍待後續工作。
+- 配額或交易錯誤顯示尚未儲存與原因，保留當前欄位；可重試草稿、複製所有文字與來源，Clipboard API 不可用時提供唯讀文字選取；儲存空間估計依瀏覽器能力顯示。
+- 資料契約詳 [ADR 0004](adr/0004-classroom-entry.md) 與 DATABASE.md。沿用 IndexedDB schema v1，無新增相依套件、沒有外部 API、無正式資料庫重置或部署。
+
+## M1-04 測試結果
+
+測試日期 2026-12-23，Windows x64 10.0.19043，Node 24.15.0，npm 11.12.1，Chromium 161.0.8219.4 / WebKit 27.2。命令於 apps/web 執行。
+
+| 命令 | 結果 | 證據 |
+|---|---|---|
+| `npm run typecheck` | PASS | TypeScript strict，exit 0 |
+| `npm run lint` | PASS | ESLint 10，exit 0 |
+| `npm run test` | PASS | 8 test files，54 tests passed（20 unit / 34 integration），1.68s |
+| `npm run build` | PASS | Vite 8.4.5；43 modules；JS 429.58 kB（gzip 132.86 kB），CSS 7.49 kB（gzip 2.24 kB） |
+| `npm run test:e2e` | PASS | 24 passed（Chromium 12 / WebKit 12），1.0m；簡記解析、詳細模式轉換、草稿與模式重開、常用與近期典籍及續用、五類筆記、修訂版本、垃圾桶還原、配額錯誤與原文複製 fallback、既有回歸 |
+
+- Lockfile SHA-256：`7cc3d082696e787016d2abf4b50392dae820c6983a7009274840074118f28d3d`，與已通過 M1-01 npm ci 的 lockfile 相同，未重新安裝。
+- 建置產物：`dist/assets/index-NcX_AXwT.js`、`dist/assets/index-CovUMovX.css`。
+- 新增測試：`apps/web/tests/unit/quick-entry.test.ts`、`apps/web/tests/integration/classroom-entry.test.ts`、`apps/web/tests/e2e/classroom-entry.spec.ts`。
+- 終端與瀏覽器使用隔離假資料。故障測試注入配額與 Clipboard 拒絕，確認資料回滾、原文可選取、重試成功；未改動真實使用者資料。初次 typecheck 捕捉測試 tuple 索引型別，明確定義 tuple 後全數通過。Playwright NO_COLOR / FORCE_COLOR 警告不影響測試。
+- 桌面瀏覽器橫向及 820×1180 直向操作、既有窄版回歸通過；未將這些測試視為 iPad 實機或速記時間驗收。
+
 ## 實機與功能驗收
 
 - iPad 實機驗證：NOT RUN。
-- ROADMAP T-01～T-18：P0 正式端到端實機驗收仍為 NOT RUN；T-02/03/04/09/11/18 已有自動化部分驗證。AC-10 的無科判速記、未歸類歸位及重載保存已通過桌面雙瀏覽器端對端測試；AC-04 的節點身份、移動、收合、選取與附掛筆記已測，心智圖／大綱切換待 M1-05。
-- Service Worker、離線就緒、完整簡記／詳細速記與筆記編輯、科判軟刪與垃圾桶重掛、心智圖、教材、完整備份功能尚待後續工作。
+- ROADMAP T-01～T-18：P0 正式端到端實機驗收仍為 NOT RUN；T-02/03/04/09/10/11/18 已有自動化部分驗證。AC-02/03/10/11 的片段速記、草稿復原、未歸類歸位及儲存錯誤已通過桌面雙瀏覽器測試；AC-09 的修訂與原始版本已驗證，手動引文核對待 M1-06。AC-04 的節點身份、移動、收合、選取與附掛筆記已測，心智圖／大綱切換待 M1-05。
+- Service Worker、離線就緒、科判軟刪與子樹垃圾桶重掛、心智圖、手動引文核對、教材、完整備份功能尚待後續工作。
 - 正式課堂使用須完成完整 P0 Gate 與 14 天實機驗收。
 
 ## 下一個最小增量
 
-M1-04（FR-04～06，AC-02/03/09/10/11）：沿用現有 DraftSession、Notebook、大綱選取及歸位用例，完成課中快速引文簡記／詳細模式、近期典籍、各類型筆記、持久草稿、原始版本保留、保存錯誤及未歸類流程；先穩定資料契約及測試，再擴充介面。
+M1-05（FR-03，AC-04）：沿用現有 mindMapNodes、科判大綱、Lesson.activeNodeId 及完整速記，實作 React Flow 心智圖、觸控平移縮放、定位、專注模式及大綱／心智圖切換，驗證共用 nodeId、選取與筆記附掛關聯。
 
 其他規格補強待相關工作包處理：垃圾桶還原規則、備份容量一致、乾淨環境匯入、離線狀態優先順序、筆記本機搜尋及引文來源定位；以空白課程與明確標示示範資料供測試，尚無授權教材。
