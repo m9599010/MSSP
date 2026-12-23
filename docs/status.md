@@ -1,7 +1,7 @@
 # 專案接續作業說明
 
 - 日期：2026-12-23（Asia/Taipei）
-- 當前階段：P0 / M2-03 最小離線 PWA 試用（最小試用完成，PASS；部署及實機待確認）
+- 當前階段：P0 / M2-03 最小離線 PWA 試用（正式網址部署與雙瀏覽器離線驗證 PASS；iPad 實機 NOT RUN；準備規劃 M1-06）
 - 需求 ID：FR-10；AC-01/05/08/11/12（最小離線試用，完整 Gate 尚待）
 - 專案版本：0.0.1（開發版；IndexedDB schema v1）
 
@@ -201,8 +201,12 @@
 | npm run build | PASS | 66 modules；版本化 SW 1008edae375a1895ad36、9 項核心靜態資源 |
 | npm run test:e2e | PASS | 34/34（Chromium 17 / WebKit 17），1.2m；包含完整離線重開與正式筆記持久化 |
 
-- 部署：已推送 main 程式 commit d8ea6bb 與獨立 gh-pages 靜態資源 commit 0e60b00，遠端 refs 已核對。GitHub Pages 設定需 repo 管理者登入，確認 Deploy from a branch → gh-pages → /(root) → Save；候選 URL https://m9599010.github.io/MSSP/ 實測 HTTP 404，尚未發布。不修改 repo 可見性或啟用付費方案。
-- iPad Air 第五代 iPadOS 27.2.1 安裝及真機飛航模式驗收 NOT RUN，需由使用者操作。正式 P0 Gate、長期保留與備份尚未完成。
+- 部署：已推送 main 程式 commit d8ea6bb 與獨立 gh-pages 靜態資源 commit 0e60b00，遠端 refs 已核對。使用者已於 GitHub Pages 設定 Deploy from a branch → gh-pages → /(root) → Save，並觸發 Actions `pages build and deployment`（Run ID `51288911439`，2026-12-23T08:41:14Z `completed / success`）。不修改 repo 可見性或啟用付費方案。
+- 正式網址驗證（2026-12-23）：
+  - `http://m9599010.github.io/MSSP/` → `301 Moved Permanently` → `https://m9599010.github.io/MSSP/`。
+  - 核心資源 10/10（`index.html`、`manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png` 及 5 項 `assets/*`）皆為 HTTP 200 OK 且 MIME type 正確。
+  - 正式網址雙瀏覽器離線驗證（Playwright 隔離 Context，Chromium 161.0.8219.4 / WebKit 27.2）：兩者皆 **PASS**（Service Worker `controlled=true`、`state=activated`、`scope=https://m9599010.github.io/MSSP/`、`manifest=true`；離線關閉重開、心智圖切換、正式筆記保存與二次離線重開保留全部通過；0 外部請求、0 console 錯誤、0 pageerror、0 失敗請求）。
+- iPad Air 第五代 iPadOS 27.2.1 安裝及真機飛航模式驗收 **NOT RUN**，已提供實機驗收清單交由使用者操作。正式 P0 Gate、長期保留與備份尚未完成。
 
 ## 實機與功能驗收
 
